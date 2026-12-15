@@ -60,6 +60,7 @@
     return {
       produits: noms ? produits.map(p => noms.entities?.[p]?.labels?.fr?.value).filter(Boolean) : [],
       texte: resume?.extract || "", titre,
+      site: (e.claims?.P856 || []).filter(c => c.rank !== "deprecated").sort((a, b) => (b.rank === "preferred") - (a.rank === "preferred")).map(c => c.mainsnak?.datavalue?.value).find(u => /^https?:\/\//.test(u || "")) || "",
     };
   }
 
@@ -136,7 +137,21 @@
   }
 
   /* ---------- affichage ---------- */
+  function rendreSources() {
+    const z = $("#sources"); if (!z) return;
+    if (etat.demo) { z.innerHTML = "<p>Entreprise fictive : aucune source.</p>"; return; }
+    const s = etat.ent.siren, a = etat.act, l = [
+      a?.site && [a.site, "Site officiel de l'entreprise", "d'après Wikidata"],
+      [`https://annuaire-entreprises.data.gouv.fr/entreprise/${s}`, "Fiche officielle", "Annuaire des entreprises, service public"],
+      [`https://data.inpi.fr/entreprises/${s}`, "Comptes et actes déposés", "INPI, registre national des entreprises"],
+      [`${RATIOS.replace(/records$/, "exports/csv")}?${new URLSearchParams({ where: `siren="${s}"`, order_by: "date_cloture_exercice desc", delimiter: ";" })}`, "Chiffres d'origine des KPI", "fichier CSV, ministère de l'Économie"],
+      a?.titre && [`https://fr.wikipedia.org/wiki/${encodeURIComponent(a.titre)}`, "Présentation", "Wikipédia"],
+    ].filter(Boolean);
+    z.innerHTML = `<ul>${l.map(([u, n, d]) => `<li><a href="${esc(u)}" target="_blank" rel="noopener">${n}</a> <small>${d}</small></li>`).join("")}</ul>`;
+  }
+
   function rendreActivite() {
+    rendreSources();
     const z = $("#activite"); if (!z) return;
     const a = etat.act;
     if (a === undefined) { z.innerHTML = '<p class="doux">Recherche de la description…</p>'; return; }
@@ -285,6 +300,7 @@
     a.download = `comptes_${etat.ent.siren}.csv`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
   }
 
+  const SOURCES = `<section class="sources"><h3>Sources sur cette entreprise</h3><div id="sources"></div></section>`;
   function rendre() {
     const { ent, comptes } = etat, z = $("#fiche"); z.hidden = false;
     const faits = [ent.siege?.libelle_commune, EFFECTIFS[ent.tranche_effectif_salarie] && EFFECTIFS[ent.tranche_effectif_salarie] + (["GE", "ETI"].includes(ent.categorie_entreprise) ? " dans cette société seule" : ""), ent.date_creation && "créée en " + ent.date_creation.slice(0, 4), "SIREN " + ent.siren].filter(Boolean);
@@ -296,7 +312,7 @@
     if (!n || !ls.some(l => l.ca !== null)) {
       z.innerHTML = tete + `<section><h3>Pas de chiffres exploitables</h3><p>${etat.panne ? "La base des comptes ne répond pas pour le moment. Rechargez la page dans quelques minutes."
         : ls.some(l => l.confidentiel) ? "Cette société a déposé ses comptes en demandant la confidentialité de son compte de résultat."
-        : "Aucun compte public trouvé pour cette société. Si elle fait partie d'un groupe, essayez la maison mère ou une autre filiale."}</p></section>`;
+        : "Aucun compte public trouvé pour cette société. Si elle fait partie d'un groupe, essayez la maison mère ou une autre filiale."}</p></section>${SOURCES}`;
       rendreActivite(); rendreVentes(); return;
     }
     const deux = comptes.consolides.some(l => l.ca !== null) && comptes.societe.some(l => l.ca !== null);
@@ -315,7 +331,7 @@
       ${avis.map(a => `<p class="doux">${a}</p>`).join("")}${cent(n)}
       ${cs.length ? `<section><h3>Ce qu'un contrôleur de gestion relèverait</h3><ul class="constats">${cs.map(c => `<li class="${c.ton}"><b>${{ bien: "Point fort", attention: "À surveiller", info: "Constat" }[c.ton]}</b> ${esc(c.texte)}</li>`).join("")}</ul></section>` : ""}
       ${ecart(n, n1)}${kpis(n, n1)}${g ? `<section><h3>Évolution</h3><div class="graphes">${g}</div></section>` : ""}
-      ${conclure(ls, etat.i)}${tableau(ls)}${window.APERCU ? "" : '<p><button type="button" class="second" id="csv">Télécharger les chiffres (CSV pour Excel)</button></p>'}`;
+      ${conclure(ls, etat.i)}${tableau(ls)}${window.APERCU ? "" : '<p><button type="button" class="second" id="csv">Télécharger les chiffres (CSV pour Excel)</button></p>'}${SOURCES}`;
     rendreActivite(); rendreVentes();
     $("#ex").onchange = e => { etat.i = +e.target.value; rendre(); $("#ex").focus(); };
     if (deux) $("#jeu").onchange = e => { etat.jeu = e.target.value; dernier(); rendre(); $("#jeu").focus(); };

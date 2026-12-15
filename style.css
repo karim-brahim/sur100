@@ -55,3 +55,4 @@ details{margin-bottom:1.5rem}summary{font-weight:600;color:var(--vert);cursor:po
 .defile{overflow-x:auto}.listing th,.listing td{padding:.45rem .7rem;font-size:.95rem}.listing tbody tr:nth-child(odd){background:var(--bande)}.listing thead th+th{text-align:right}
 .second{border:2px solid var(--vert);background:none;color:var(--vert);border-radius:6px;padding:.6rem 1rem;font-weight:600;cursor:pointer}
 footer{border-top:1px solid var(--trait);padding-block:1.5rem 3rem;margin-top:3rem;color:var(--doux);font-size:.9rem}
+.sources{margin-top:2.75rem}.sources ul{padding-left:1.1rem;margin:0}.sources li{margin-bottom:.6rem}.sources small{display:block}
