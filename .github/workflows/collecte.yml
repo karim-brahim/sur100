@@ -1,0 +1,25 @@
+name: Collecte des comptes des sociétés cotées
+on:
+  workflow_dispatch:
+  push:
+    paths: [collecte/collecter.py]
+permissions:
+  contents: write
+jobs:
+  collecter:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 collecte/collecter.py
+      - name: Enregistrer sur la branche « brut »
+        run: |
+          mv brut.json.gz /tmp/
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout --orphan brut
+          git rm -rfq .
+          mv /tmp/brut.json.gz .
+          git add brut.json.gz
+          git commit -qm "Données brutes des sociétés cotées"
+          git push -f origin brut
