@@ -57,3 +57,19 @@ test("société seule : saut du taux d'EBE signalé, pas interprété", () => {
   const s = K.preparerComptes([L("2022-12-31", { ebe: 600 }), L("2023-12-31", { ebe: 100 })]).societe;
   a.equal(K.ecartEbe(s[1], s[0]), null); a.match(K.constats(s[1], s[0], f)[0].texte, /erreur de saisie/);
 });
+
+// Cas réel : concession automobile, SIREN 411477870, exercice 2023.
+const garage = { date: "2023-12-31", type: "C", liasse: { FA: 107157820, FB: 0, FC: 107157820, FF: 2500, FG: 5966325, FH: 0, FI: 5966325, FJ: 113126646, FK: 0, FL: 113126646 } };
+test("ventes : marchandises et services", () => {
+  const v = K.ventes(garage, 113126646, true);
+  a.equal(v.parts.marchandises, 107157820); a.equal(v.parts.services, 5966325); a.equal(v.export, 0);
+});
+test("ventes : refus si le total contredit le chiffre d'affaires connu", () => a.equal(K.ventes(garage, 90000000, true), null));
+test("ventes : comptes de groupe et case par défaut refusés", () => {
+  a.equal(K.ventes({ ...garage, type: "K" }, null, true), null);
+  a.equal(K.ventes({ date: "2024-12-31", type: "C", liasse: { FA: 0, FB: 0, FC: 638e6, FJ: 0, FK: 0, FL: 638e6 } }, 638e6, false), null);
+});
+test("ventes : conseil à l'export", () => {
+  const v = K.ventes({ date: "2024-12-31", type: "C", liasse: { FG: 475109000, FH: 28530000, FI: 503640000, FJ: 475109000, FK: 28530000, FL: 503640000 } }, null, false);
+  a.equal(v.parts.services, 503640000); a.equal(v.export, 28530000);
+});
