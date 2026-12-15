@@ -9,9 +9,9 @@ test("un compte confidentiel donne « non disponible », pas zéro", () => {
 test("CA nul : aucun ratio sur CA", () => a.equal(K.nettoyerLigne(L("2023-12-31", { chiffre_d_affaires: 0 })).txEbe, null));
 test("CA aberrant écarté", () => a.equal(K.nettoyerLigne(L("2023-12-31", { chiffre_d_affaires: 2.9e14 })), null));
 test("consolidés séparés, bilan complet préféré au simplifié", () => {
-  const c = K.preparerComptes([L("2023-12-31", { type_bilan: "S", ebe: 1 }), L("2023-12-31"), L("2023-12-31", { type_bilan: "K", ebe: 9 }), L("2022-12-31")]);
+  const c = K.preparerComptes([L("2023-12-31", { type_bilan: "S", ebe: 1 }), L("2023-12-31"), L("2023-12-31", { type_bilan: "K", ebe: 90 }), L("2022-12-31")]);
   a.deepEqual(c.societe.map(x => [x.date, x.ebe]), [["2022-12-31", 200], ["2023-12-31", 200]]);
-  a.equal(c.consolides[0].ebe, 9);
+  a.equal(c.consolides[0].ebe, 90);
 });
 test("effet activité + effet taux = écart total", () => {
   const [n1, n] = [L("2022-12-31"), L("2023-12-31", { chiffre_d_affaires: 1200, ebe: 180 })].map(K.nettoyerLigne);
@@ -37,5 +37,23 @@ test("conclusion : dérive du délai clients chiffrée", () => {
 });
 test("conclusion : données absentes signalées, aucune fausse bonne nouvelle", () => {
   const c = K.conclusion(K.preparerComptes([L("2023-12-31")]).societe, 0, f);
-  a.deepEqual(c.axes.map(x => x.ton), ["bien", "info", "info"]); a.match(c.titre, /données manque/);
+  a.deepEqual(c.axes.map(x => x.ton), ["info", "info", "info"]); a.match(c.titre, /insuffisantes/); a.match(c.actions[0].titre, /Compléter/);
+});
+
+// Cas réels relevés dans la base (en M€), comptes consolidés.
+const serieK = t => K.preparerComptes(t.map(([a, ca, ebe]) => L(a + "-12-31", { type_bilan: "K", chiffre_d_affaires: ca * 1e6, ebe: ebe * 1e6, resultat_net: 1e8, credit_clients_jours: 50 }))).consolides;
+const gardes = s => s.filter(l => l.ebe !== null).map(l => l.date.slice(0, 4));
+test("Sanofi : EBE égal au CA écarté", () => {
+  const s = serieK([[2019, 38130, 38130], [2020, 36040, 36040], [2021, 37760, 10260], [2022, 45390, 45390], [2023, 43070, 28830], [2024, 41081, 11299]]);
+  a.deepEqual(gardes(s), ["2021", "2024"]); a.equal(s[5].clients, null);
+  a.equal(K.ecartEbe(s[5], s[4]), null); a.doesNotMatch(JSON.stringify(K.conclusion(s, 5, f)), /rapporterait/);
+});
+test("Valeo : taux atypique écarté", () => a.deepEqual(gardes(serieK([[2021, 17260, 699], [2022, 20040, 635], [2023, 22040, 3950], [2024, 21490, 919], [2025, 20900, 977]])), ["2021", "2022", "2024", "2025"]));
+test("Danone : erreur d'unité et CA recopié écartés", () => {
+  const s = serieK([[2018, 24810, 24810], [2019, 25.3, 25.3], [2020, 25290, 25290], [2021, 24281, 11520], [2022, 24281, 3340], [2023, 27660, 3470], [2024, 27376, 3560]]);
+  a.deepEqual(s.filter(l => l.ca === null).map(l => l.date.slice(0, 4)), ["2019", "2022"]);
+});
+test("société seule : saut du taux d'EBE signalé, pas interprété", () => {
+  const s = K.preparerComptes([L("2022-12-31", { ebe: 600 }), L("2023-12-31", { ebe: 100 })]).societe;
+  a.equal(K.ecartEbe(s[1], s[0]), null); a.match(K.constats(s[1], s[0], f)[0].texte, /erreur de saisie/);
 });
