@@ -22,6 +22,12 @@ Projet de Karim Brahim.
 
 Aucune clé d'API ni serveur : le navigateur interroge directement les services publics.
 
+## Contrôle de cohérence
+
+Les essais sur Sanofi, Valeo, Danone et Decathlon ont montré que les comptes consolidés de la base contiennent des erreurs : EBE égal au chiffre d'affaires, montants en milliers au lieu d'euros, chiffre d'affaires de l'année précédente recopié, zéros à la place de valeurs absentes.
+
+Le site écarte donc un EBE supérieur à 60 % des ventes ou très éloigné de la médiane de l'entreprise, un chiffre d'affaires 50 fois trop grand ou trop petit, et les doublons exacts. Il affiche la liste des valeurs écartées. Les ratios de BFR, de délais et de dette sont réservés aux comptes de la société seule. Ces cas sont couverts par les tests.
+
 ## Limites
 
 - Une entreprise peut demander la confidentialité de ses comptes. Le site affiche alors « n.d. » et jamais zéro.

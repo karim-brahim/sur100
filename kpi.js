@@ -44,6 +44,35 @@
     return l;
   }
 
+  const mediane = v => { const s = [...v].sort((a, b) => a - b), m = s.length >> 1; return s.length ? (s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2) : null; };
+
+  /* Contrôle de cohérence des comptes consolidés. La base publique y contient des erreurs
+     (EBE égal au CA, montants en milliers, colonne N-1 recopiée, zéros à la place de vides).
+     On écarte ce qui n'est pas crédible et on garde la trace dans « ecartes ». */
+  function fiabiliserConsolides(serie) {
+    const s = serie.map(l => ({ ...l, ecartes: [],
+      // Trop instables d'une année à l'autre dans les comptes consolidés pour être interprétés.
+      bfrJours: null, clients: null, fournisseurs: null, stocks: null, caf: null, endettement: null, remboursement: null, liquidite: null,
+      ca: l.ca === 0 ? null : l.ca, rn: l.rn === 0 ? null : l.rn, autonomie: l.autonomie === 0 ? null : l.autonomie }));
+    const sansEbe = l => { l.margeBrute = l.ebe = l.ebit = l.txMargeBrute = l.txEbe = l.txEbit = null; };
+    const sansCa = l => { l.ecartes.push("chiffre d'affaires"); l.ca = l.txRn = null; sansEbe(l); };
+    const ref = mediane(s.filter(l => l.ca !== null).map(l => l.ca));
+    s.forEach((l, i) => {
+      if (l.ca === null) return sansEbe(l);
+      if (l.ca < ref / 50 || l.ca > ref * 50) sansCa(l);
+      else if (i && serie[i - 1].ca === l.ca) sansCa(l);
+    });
+    const rejeter = l => { l.ecartes.push("EBE"); sansEbe(l); };
+    s.forEach(l => { if (l.txEbe !== null && l.txEbe >= 60) rejeter(l); });
+    const reste = s.filter(l => l.txEbe !== null);
+    if (reste.length >= 3) {
+      const m = mediane(reste.map(l => l.txEbe)), tol = Math.max(10, 0.75 * Math.abs(m));
+      reste.forEach(l => { if (Math.abs(l.txEbe - m) > tol) rejeter(l); });
+    }
+    s.forEach(l => { if (l.rn !== null && l.ca !== null && Math.abs(l.rn) > l.ca) { l.ecartes.push("résultat net"); l.rn = l.txRn = null; } if (l.rn === null) l.txRn = null; });
+    return s;
+  }
+
   /* Sépare comptes consolidés (K) et comptes de la société seule (C complet, S simplifié),
      trie par date et garde un seul dépôt par clôture (le complet de préférence). */
   function preparerComptes(lignes) {
@@ -56,7 +85,7 @@
       if (!deja || (deja.type === "S" && l.type === "C")) jeu.set(l.date, l);
     }
     const trier = m => [...m.values()].sort((a, b) => a.date.localeCompare(b.date));
-    return { consolides: trier(jeux.consolides), societe: trier(jeux.societe) };
+    return { consolides: fiabiliserConsolides(trier(jeux.consolides)), societe: trier(jeux.societe) };
   }
 
   /* Secours : l'API Recherche d'entreprises ne donne que CA et résultat net. */
@@ -71,9 +100,12 @@
   }
   const comparable = (n, n1) => !!n && !!n1 && Math.abs(moisEntre(n1.date, n.date) - 12) <= 1;
 
+  // Au-delà de 20 points d'écart en un an, on soupçonne une rupture dans les données avant d'interpréter.
+  const rupture = (n, n1) => comparable(n, n1) && n.txEbe !== null && n1.txEbe !== null && Math.abs(n.txEbe - n1.txEbe) > 20;
+
   /* Écart d'EBE entre deux exercices = effet activité + effet taux de marge (somme exacte). */
   function ecartEbe(n, n1) {
-    if (!comparable(n, n1)) return null;
+    if (!comparable(n, n1) || rupture(n, n1)) return null;
     if ([n.ca, n1.ca, n.ebe, n1.ebe].some(v => v === null) || n.ca <= 0 || n1.ca <= 0) return null;
     const t0 = n1.ebe / n1.ca, t1 = n.ebe / n.ca;
     return { total: n.ebe - n1.ebe, activite: (n.ca - n1.ca) * t0, taux: (t1 - t0) * n.ca };
@@ -86,7 +118,9 @@
     if (n1 && !ok) out.push({ ton: "attention", texte: `Les deux dernières clôtures sont espacées de ${moisEntre(n1.date, n.date)} mois : pas de comparaison automatique d'un exercice à l'autre.` });
     if (ok && n.ca > 0 && n1.ca > 0) {
       const g = (n.ca / n1.ca - 1) * 100;
-      if (n.txEbe !== null && n1.txEbe !== null) {
+      if (rupture(n, n1)) out.push({ ton: "attention", texte: `Le taux d'EBE passe de ${f.pct(n1.txEbe)} à ${f.pct(n.txEbe)} en un an. Un tel saut vient souvent d'un changement de périmètre ou d'une erreur de saisie : à vérifier avant d'interpréter.` });
+      else if (n.txEbe === null || n1.txEbe === null) out.push({ ton: "info", texte: `Ventes en variation de ${f.pct(g, true)} sur un an. Le taux d'EBE n'est pas comparable.` });
+      else {
         const d = n.txEbe - n1.txEbe;
         if (g > 0 && d < -0.5) out.push({ ton: "attention", texte: `Les ventes progressent de ${f.pct(g)} mais le taux d'EBE perd ${f.pts(Math.abs(d))} : les charges augmentent plus vite que l'activité.` });
         else if (g < 0 && d > 0.5) out.push({ ton: "bien", texte: `Les ventes reculent de ${f.pct(Math.abs(g))}, mais le taux d'EBE gagne ${f.pts(d)} : les charges ont été ajustées.` });
@@ -112,14 +146,15 @@
     const n = serie[i], n1 = serie[i - 1], ok = comparable(n, n1);
     if (!n || n.ca === null || n.ca <= 0) return null;
     const delta = k => (ok && n[k] !== null && n1[k] !== null ? n[k] - n1[k] : null);
-    const dE = delta("txEbe"), dC = delta("clients"), dS = delta("stocks"), dB = delta("bfrJours");
+    const dE = rupture(n, n1) ? null : delta("txEbe"), dC = delta("clients"), dS = delta("stocks"), dB = delta("bfrJours");
     const actions = [], axes = [];
     const axe = (nom, ton, texte) => axes.push({ nom, ton, texte });
 
     if (n.txEbe === null) axe("Rentabilité", "info", "EBE non disponible.");
     else if (n.ebe < 0) axe("Rentabilité", "attention", `L'exploitation perd ${f.eur(-n.ebe)} avant amortissements.`);
     else if (dE !== null && dE < -0.5) axe("Rentabilité", "attention", `Taux d'EBE de ${f.pct(n.txEbe)}, en baisse de ${f.pts(-dE)}.`);
-    else axe("Rentabilité", "bien", `Taux d'EBE de ${f.pct(n.txEbe)}${dE === null ? "" : dE > 0.5 ? `, en hausse de ${f.pts(dE)}` : ", stable"}.`);
+    else if (dE === null) axe("Rentabilité", "info", `Taux d'EBE de ${f.pct(n.txEbe)}, sans exercice précédent comparable.`);
+    else axe("Rentabilité", "bien", `Taux d'EBE de ${f.pct(n.txEbe)}${dE > 0.5 ? `, en hausse de ${f.pts(dE)}` : ", stable"}.`);
 
     const derive = [dC >= 3 && "délai clients", dS >= 5 && "stocks", dB >= 5 && "BFR"].filter(Boolean);
     if ([n.clients, n.stocks, n.bfrJours].every(v => v === null)) axe("Trésorerie d'exploitation", "info", "Délais et BFR non disponibles.");
@@ -139,14 +174,16 @@
     if (dS >= 5) act("Réduire les stocks", "Repérer les références à rotation lente, puis ajuster les prévisions et les quantités commandées.", `La durée de stockage a augmenté de ${f.jours(dS)} en un an.`);
     if (dB >= 5 && !(dC >= 3) && !(dS >= 5)) act("Comprendre la hausse du BFR", "Isoler la part des clients, des stocks et des fournisseurs.", `${f.jours(dB)} de plus représentent environ ${f.eur(dB * n.ca / 365)} à financer.`);
     if (fragile.length) act("Sécuriser le financement", "Bâtir un plan de trésorerie sur 12 mois et vérifier l'échéancier de la dette avant tout nouvel investissement.", `Points relevés : ${fragile.join(", ")}.`);
-    if (!actions.length) act("Tenir la performance dans la durée", "Mettre en place un suivi mensuel du chiffre d'affaires, du taux d'EBE et du BFR, avec un écart au budget.", `Repère utile : un point de taux d'EBE vaut ${f.eur(n.ca / 100)} par an.`);
+    const connus = axes.filter(a => a.ton !== "info").length;
+    if (!actions.length && connus < 3) act("Compléter les données avant de conclure", "Récupérer dans le rapport annuel l'EBITDA, le BFR et la dette des deux derniers exercices, ou analyser une filiale dont les comptes sont plus détaillés.", `Axes à compléter : ${axes.filter(a => a.ton === "info").map(a => a.nom.toLowerCase()).join(", ")}.`);
+    else if (!actions.length) act("Tenir la performance dans la durée", "Mettre en place un suivi mensuel du chiffre d'affaires, du taux d'EBE et du BFR, avec un écart au budget.", `Repère utile : un point de taux d'EBE vaut ${f.eur(n.ca / 100)} par an.`);
 
     const deb = serie.slice(0, i + 1).find(l => l.ca !== null && l.ca > 0);
     const ans = deb ? (Date.parse(n.date) - Date.parse(deb.date)) / (365.25 * 86400000) : 0;
     const tendance = ans >= 1.9 ? `Depuis ${deb.date.slice(0, 4)}, les ventes évoluent en moyenne de ${f.pct((Math.pow(n.ca / deb.ca, 1 / ans) - 1) * 100, true)} par an.` : "";
-    const pb = axes.filter(a => a.ton === "attention").map(a => a.nom.toLowerCase()), connus = axes.filter(a => a.ton !== "info").length;
+    const pb = axes.filter(a => a.ton === "attention").map(a => a.nom.toLowerCase());
     const titre = pb.length ? `À travailler en priorité : ${pb.join(", ").replace(/, ([^,]*)$/, " et $1")}.`
-      : connus === 3 ? "Pas de signal d'alerte sur les trois axes." : "Pas de signal d'alerte, mais une partie des données manque.";
+      : !connus ? "Données insuffisantes pour conclure." : connus === 3 ? "Pas de signal d'alerte sur les trois axes." : "Pas de signal d'alerte, mais une partie des données manque.";
     return { titre, tendance, axes, actions };
   }
 

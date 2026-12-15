@@ -263,7 +263,7 @@
 
   function rendre() {
     const { ent, comptes } = etat, z = $("#fiche"); z.hidden = false;
-    const faits = [ent.siege?.libelle_commune, EFFECTIFS[ent.tranche_effectif_salarie], ent.date_creation && "créée en " + ent.date_creation.slice(0, 4), "SIREN " + ent.siren].filter(Boolean);
+    const faits = [ent.siege?.libelle_commune, EFFECTIFS[ent.tranche_effectif_salarie] && EFFECTIFS[ent.tranche_effectif_salarie] + (["GE", "ETI"].includes(ent.categorie_entreprise) ? " dans cette société seule" : ""), ent.date_creation && "créée en " + ent.date_creation.slice(0, 4), "SIREN " + ent.siren].filter(Boolean);
     const tete = `${etat.demo ? '<p class="bandeau">Entreprise fictive : ces chiffres sont inventés pour montrer le fonctionnement du site.</p>' : ""}
       <h2>${esc(ent.nom_complet)}</h2><p class="doux">${faits.map(esc).join(", ")}</p>
       <section><h3>Ce qu'elle fait et ce qu'elle vend</h3><div id="activite"></div></section>`;
@@ -278,7 +278,11 @@
     const deux = comptes.consolides.some(l => l.ca !== null) && comptes.societe.some(l => l.ca !== null);
     const avis = [];
     if (n.resume) avis.push("Seuls le chiffre d'affaires et le résultat net sont disponibles pour cette société.");
-    else if (etat.jeu === "consolides") avis.push("Comptes consolidés : ils couvrent le groupe et ses filiales.");
+    else if (etat.jeu === "consolides") {
+      avis.push("Comptes consolidés : ils couvrent le groupe et ses filiales. La base publique y est moins fiable : le BFR, les délais et la dette ne sont donc pas affichés. Choisissez « Société seule » ou une filiale pour les voir. L'EBE peut différer de l'EBITDA publié par le groupe.");
+      const ec = ls.filter(l => l.ecartes?.length).map(l => `${an(l)} (${l.ecartes.join(", ")})`);
+      if (ec.length) avis.push(`Valeurs écartées car incohérentes dans la source : ${ec.join(" ; ")}.`);
+    }
     else if (ent.categorie_entreprise === "GE" || ent.categorie_entreprise === "ETI") avis.push("Comptes de la société seule. S'il s'agit d'une maison mère, ils ne reflètent pas les ventes de tout le groupe.");
     if (n.confidentiel) avis.push("Le compte de résultat de cet exercice est confidentiel.");
     const cs = KPI.constats(n, n1, F), g = colonnes(ls, "ca", "Chiffre d'affaires") + colonnes(ls, "ebe", "EBE") + colonnes(ls, "rn", "Résultat net");
