@@ -101,7 +101,7 @@
     history.replaceState(null, "", "#siren=" + ent.siren);
     Object.assign(etat, { ent, comptes: null, act: undefined, demo: false, panne: false, liasses: undefined });
     rendre();
-    activite(ent.siren).catch(() => null).then(a => { if (moi === jeton) { etat.act = a; rendreActivite(); } });
+    activite(ent.siren).catch(() => null).then(a => { if (moi === jeton) { etat.act = a; rendreActivite(); rendreVentes(); } });
     let lignes = [];
     try {
       const p = new URLSearchParams({ where: `siren="${ent.siren}"`, order_by: "date_cloture_exercice desc", limit: 100 });
@@ -153,12 +153,15 @@
     const enGeneral = secteur ? `<p class="doux">Dans son secteur déclaré, on vend en général : ${secteur}.</p>` : "";
     if (etat.liasses === undefined) { z.innerHTML = `<p class="doux">Lecture du détail des ventes dans les comptes…</p>`; return; }
     const v = etat.comptes && KPI.dernieresVentes(etat.liasses, etat.comptes, ["45", "46", "47"].includes(div));
-    if (!v) { z.innerHTML = `<p>La répartition entre marchandises, produits fabriqués et services n'est pas exploitable dans ses comptes publics.</p>${enGeneral}`; return; }
+    const holding = /^(64\.2|70\.1)/.test(etat.ent.activite_principale || ""), prod = etat.act?.produits || [];
+    const mere = holding ? `<p><b>Attention :</b> cette société est une holding ou un siège social. Elle facture en général surtout ses filiales. Les ventes aux clients du groupe${prod.length ? ` (${prod.slice(0, 5).map(p => esc(p.toLowerCase())).join(", ")})` : ""} passent par d'autres sociétés.</p>` : "";
+    const plafond = etat.liasses.some(l => l.liasse.FL === 2147483647);
+    if (!v) { z.innerHTML = `<p>${plafond ? "La base publique plafonne chaque montant à 2,1 milliards d'euros : la répartition des ventes de cette très grande entreprise n'est pas lisible." : "La répartition entre marchandises, produits fabriqués et services n'est pas exploitable dans ses comptes publics."}</p>${mere}${enGeneral}`; return; }
     const l = NATURES.map(([k, nom, def]) => [nom, def, v.parts[k], v.parts[k] / v.ca * 100]).filter(x => x[2] > 0).sort((a, b) => b[2] - a[2]);
     const pct = p => p < 0.1 ? "moins de 0,1 %" : F.pct(p);
     z.innerHTML = `<p>Exercice ${v.date.slice(0, 4)}, société seule : ${F.eur(v.ca)} de ventes.</p><ul class="natures">${l.map(([nom, def, m, p]) =>
       `<li style="--w:${p.toFixed(2)}%"><div class="lg"><span><b>${nom}</b> <small>${def}</small></span><span class="val"><strong>${pct(p)}</strong><small>${F.eur(m)}</small></span></div><div class="barre"></div></li>`).join("")}</ul>
-      ${v.export !== null ? `<p>${v.export > 0 ? `${pct(v.export / v.ca * 100)} des ventes sont réalisées à l'export (${F.eur(v.export)}).` : "Toutes les ventes déclarées sont réalisées en France."}</p>` : ""}${enGeneral}`;
+      ${v.export !== null ? `<p>${v.export > 0 ? `${pct(v.export / v.ca * 100)} des ventes sont réalisées à l'export (${F.eur(v.export)}).` : "Toutes les ventes déclarées sont réalisées en France."}</p>` : ""}${mere}${enGeneral}`;
   }
 
   function cent(l) {
