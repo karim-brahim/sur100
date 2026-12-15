@@ -1,0 +1,41 @@
+# Sur 100 €
+
+Tapez le nom d'une entreprise française : le site affiche ce qu'elle fait, ce qu'elle vend, son chiffre d'affaires, son EBE, ses principaux KPI et une première analyse de contrôle de gestion.
+
+Projet de Karim Brahim.
+
+## Ce que le site calcule
+
+- **Sur 100 € de ventes** : ce qui reste à chaque niveau, de la marge brute au résultat net.
+- **Analyse d'écart sur l'EBE** : effet activité = (CA N − CA N‑1) × taux d'EBE N‑1 ; effet taux = (taux N − taux N‑1) × CA N. La somme est égale à l'écart total.
+- **Constats automatiques** : effet ciseaux, dérive du délai clients et trésorerie immobilisée (jours × CA ÷ 365), seuils d'alerte usuels.
+- **Explications** : chaque KPI indique son calcul, sa lecture et un levier d'action.
+- **Conclusion** : trois axes (rentabilité, trésorerie d'exploitation, solidité), puis des suites à donner classées et chiffrées.
+
+## Données
+
+| Source | Utilisation |
+| --- | --- |
+| API Recherche d'entreprises (Dinum) | Identité, secteur, taille |
+| Ratios financiers BCE / INPI (DGE) | Comptes et ratios par exercice |
+| Wikidata et Wikipédia | Activité et produits, reliés par le numéro SIREN |
+
+Aucune clé d'API ni serveur : le navigateur interroge directement les services publics.
+
+## Limites
+
+- Une entreprise peut demander la confidentialité de ses comptes. Le site affiche alors « n.d. » et jamais zéro.
+- Les comptes d'une maison mère seule ne reflètent pas les ventes du groupe. Le site sépare comptes consolidés et comptes de la société.
+- Dans la source, un délai ou une liquidité à 0 signifie « non renseigné » : le site ne l'affiche pas.
+- Deux exercices dont les clôtures ne sont pas espacées d'environ 12 mois ne sont pas comparés.
+- Les repères (autonomie de 20 %, remboursement en 3 à 4 ans) sont des ordres de grandeur, à adapter au secteur.
+
+## Mettre en ligne avec GitHub Pages
+
+1. Créer un dépôt public et y déposer les fichiers.
+2. Ouvrir Settings, puis Pages.
+3. Choisir la branche `main`, dossier `/ (root)`, et enregistrer.
+
+## Tests
+
+`node --test tests/kpi.test.js`

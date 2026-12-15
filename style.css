@@ -1,0 +1,55 @@
+/* Inspiré du papier listing comptable : fond blanc, bandes vert pâle, encre verte. */
+:root{color-scheme:light;--fond:#fff;--bande:#e4f3e8;--encre:#10281d;--doux:#50655a;--vert:#0b6b45;--sur-vert:#fff;--trait:#b9d3c1;--rouge:#b3261e;--ambre:#8a5200}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){color-scheme:dark;--fond:#0e1f17;--bande:#173126;--encre:#e6f2ea;--doux:#a3bbad;--vert:#4cc38a;--sur-vert:#08160f;--trait:#31533f;--rouge:#ff8a7f;--ambre:#f0b35a}}
+:root[data-theme=dark]{color-scheme:dark;--fond:#0e1f17;--bande:#173126;--encre:#e6f2ea;--doux:#a3bbad;--vert:#4cc38a;--sur-vert:#08160f;--trait:#31533f;--rouge:#ff8a7f;--ambre:#f0b35a}
+*{box-sizing:border-box}
+body{margin:0;background:var(--fond);color:var(--encre);font:400 1.0625rem/1.55 "Bricolage Grotesque Variable",system-ui,sans-serif}
+.haut,main,footer{max-width:46rem;margin:0 auto;padding-inline:1.25rem}
+.haut{display:flex;justify-content:space-between;align-items:baseline;padding-block:1rem;color:var(--doux);font-size:.95rem}
+.haut p{margin:0}.marque{color:var(--vert);font-weight:800;font-size:1.25rem;text-decoration:none}
+a{color:var(--vert)}
+h1{font-size:clamp(2rem,8vw,3.4rem);line-height:1.04;letter-spacing:-.03em;font-weight:750;margin:2rem 0 1.75rem;text-wrap:balance}
+h2{font-size:clamp(1.7rem,6vw,2.5rem);line-height:1.1;letter-spacing:-.02em;margin:0 0 .4rem;overflow-wrap:anywhere}
+h3{font-size:1.3rem;line-height:1.25;letter-spacing:-.01em;margin:0 0 .8rem}
+section{margin-block:0 2.75rem}.recherche{margin-bottom:2.5rem}p{margin:0 0 .8rem}
+small{font-size:.875rem;color:var(--doux);font-weight:400}
+.doux{color:var(--doux)}.erreur,.mauvais{color:var(--rouge)}.bon{color:var(--vert)}
+label{display:inline-block;font-weight:600}
+.champ{display:flex;gap:.5rem;margin-top:.4rem}
+input,select,button{font:inherit;color:inherit}
+input{flex:1;min-width:0;padding:.7rem .9rem;border:2px solid var(--vert);border-radius:6px;background:var(--fond)}
+.champ button{background:var(--vert);color:var(--sur-vert);border:0;border-radius:6px;padding:.7rem 1.1rem;font-weight:650;cursor:pointer}
+:focus-visible{outline:3px solid var(--ambre);outline-offset:2px}
+.essais{margin-top:.8rem;color:var(--doux)}
+.essais button{background:none;border:0;padding:.3rem .2rem;color:var(--vert);text-decoration:underline;text-underline-offset:3px;cursor:pointer}
+.liste{list-style:none;margin:0;padding:0}.liste li:nth-child(odd){background:var(--bande)}
+.liste button{display:block;width:100%;text-align:left;background:none;border:0;padding:.75rem .9rem;cursor:pointer}
+.liste strong,.liste span{display:block}.liste span{color:var(--doux);font-size:.95rem}.liste button:hover strong{text-decoration:underline}
+.bandeau{margin-bottom:1.5rem;background:var(--bande);padding:.7rem .9rem;font-weight:600}
+h2+.doux{margin-bottom:2rem}
+.produits{display:flex;flex-wrap:wrap;gap:.2rem 2.2rem;padding-left:1.1rem;margin:0 0 .8rem}
+.reglages{display:flex;flex-wrap:wrap;gap:.8rem 1.5rem;margin-bottom:1rem}
+select{margin-left:.35rem;padding:.4rem .5rem;border:1px solid var(--trait);border-radius:6px;background:var(--fond);max-width:100%}
+.cent{margin-top:2rem}.cent h3{font-size:clamp(1.5rem,6vw,2.1rem);letter-spacing:-.02em}
+.cent ol{list-style:none;margin:0;padding:0}.cent li{margin-bottom:1.1rem}
+.lg{display:flex;justify-content:space-between;align-items:flex-end;gap:1rem;margin-bottom:.3rem}
+.lg b{font-size:1.1rem}.lg small{display:block;line-height:1.35}.lg strong{font-size:1.55rem;line-height:1.1;white-space:nowrap;font-weight:750}
+.barre{height:24px;background:var(--bande);position:relative}
+.barre::after{content:"";position:absolute;inset:0 auto 0 0;width:var(--w);min-width:2px;background:var(--vert);border-radius:0 4px 4px 0}
+.neg .barre::after{background:var(--rouge)}.neg .lg strong{color:var(--rouge)}
+@media(prefers-reduced-motion:no-preference){.barre::after{animation:g .6s cubic-bezier(.2,.7,.2,1) backwards;animation-delay:calc(var(--n)*90ms)}@keyframes g{from{width:100%}}}
+.constats{list-style:none;margin:0;padding:0}.constats li{margin-bottom:.8rem}.constats b{display:block}
+.constats .bien b{color:var(--vert)}.constats .attention b{color:var(--ambre)}
+.kpis{margin:0}.kpis div{display:flex;flex-wrap:wrap;justify-content:space-between;gap:1rem;padding:.65rem .9rem}.kpis div:nth-child(odd){background:var(--bande)}
+dt{font-weight:600;flex:1 1 0;min-width:0}.kpis .plus{flex:0 0 100%;max-width:none;text-align:left;font-weight:400;font-size:1rem;margin-top:-.6rem}.plus details{margin:0}.plus summary{font-size:.95rem;padding:.55rem 0}.plus p{margin:0 0 .5rem}.vh{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden;white-space:nowrap}
+h4{font-size:1.1rem;margin:1.75rem 0 .7rem}.verdict{font-size:1.3rem;line-height:1.3;font-weight:650;text-wrap:balance}.suites{padding-left:1.4rem;margin:0}.suites li{margin-bottom:1.1rem}.suites li::marker{font-weight:700;color:var(--vert)}.suites span{display:block}.suites .enjeu{font-weight:600;color:var(--vert)}dt small{display:block;line-height:1.35}dd{margin:0;text-align:right;font-weight:700;font-size:1.15rem;flex:0 0 auto;max-width:45%}
+.var{display:block;font-size:.85rem;font-weight:500;line-height:1.35}
+table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}th{text-align:left;font-weight:600}td{text-align:right;white-space:nowrap}
+.ecart th,.ecart td{padding:.6rem .9rem;vertical-align:top}.ecart small{display:block}.ecart tr:nth-child(odd){background:var(--bande)}.ecart .tot>*{border-top:2px solid var(--encre);font-weight:750}
+.graphes{display:grid;gap:1.75rem;grid-template-columns:repeat(auto-fit,minmax(min(100%,18rem),1fr))}
+figure{margin:0}figcaption{display:flex;justify-content:space-between;gap:.5rem}svg{display:block;width:100%;max-width:26rem}
+svg path{fill:var(--vert)}svg path.neg{fill:var(--rouge)}svg text{font-size:12px;fill:var(--doux);text-anchor:middle}.axe{stroke:var(--trait)}.col:hover path{opacity:.75}
+details{margin-bottom:1.5rem}summary{font-weight:600;color:var(--vert);cursor:pointer;padding:.4rem 0}
+.defile{overflow-x:auto}.listing th,.listing td{padding:.45rem .7rem;font-size:.95rem}.listing tbody tr:nth-child(odd){background:var(--bande)}.listing thead th+th{text-align:right}
+.second{border:2px solid var(--vert);background:none;color:var(--vert);border-radius:6px;padding:.6rem 1rem;font-weight:600;cursor:pointer}
+footer{border-top:1px solid var(--trait);padding-block:1.5rem 3rem;margin-top:3rem;color:var(--doux);font-size:.9rem}

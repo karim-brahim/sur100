@@ -1,0 +1,315 @@
+(function () {
+  "use strict";
+  const $ = s => document.querySelector(s);
+  const API = "https://recherche-entreprises.api.gouv.fr/search";
+  const RATIOS = "https://data.economie.gouv.fr/api/explore/v2.1/catalog/datasets/ratios_inpi_bce/records";
+  const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const maj = s => { s = String(s); return s.charAt(0).toUpperCase() + s.slice(1); };
+
+  /* ---------- formats ---------- */
+  const nf = (v, d = 1, min = 0) => new Intl.NumberFormat("fr-FR", { maximumFractionDigits: d, minimumFractionDigits: min }).format(v).replace(/^-/, "−");
+  const ND = "n.d.";
+  const F = {
+    eur(v) {
+      if (v === null) return ND;
+      const x = Math.abs(v);
+      if (x >= 1e9) return nf(v / 1e9, 2) + " Md€";
+      if (x >= 1e6) return nf(v / 1e6, 1) + " M€";
+      if (x >= 1e4) return nf(v / 1e3, 0) + " k€";
+      return nf(v, 0) + " €";
+    },
+    pct: (v, signe) => v === null ? ND : (signe && v > 0 ? "+" : "") + nf(v) + " %",
+    pts: v => nf(v) + (Math.abs(v) >= 2 ? " points" : " point"),
+    jours: v => v === null ? ND : nf(v, 0) + (Math.abs(v) >= 1.5 ? " jours" : " jour"),
+    ans: v => v === null ? ND : nf(v) + (Math.abs(v) >= 2 ? " ans" : " an"),
+    dec: v => nf(v),
+    cent: v => nf(v, 2, 2) + " €",
+    date: d => new Date(d + "T12:00:00").toLocaleDateString("fr-FR", { day: "numeric", month: "long", year: "numeric" }),
+  };
+  const an = l => l.date.slice(0, 4);
+  // Deux clôtures la même année civile : on ajoute le mois pour les distinguer.
+  const etiquette = (l, ls) => ls.filter(x => an(x) === an(l)).length > 1 ? l.date.slice(5, 7) + "/" + an(l) : an(l);
+
+  /* ---------- appels ---------- */
+  async function json(url) {
+    const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), 15000);
+    try {
+      const r = await fetch(url, { signal: ctl.signal });
+      if (!r.ok) { const e = new Error("HTTP " + r.status); e.status = r.status; throw e; }
+      return await r.json();
+    } finally { clearTimeout(t); }
+  }
+  const messageErreur = e => e.status === 429
+    ? "Trop de recherches en peu de temps. Patientez quelques secondes, puis relancez."
+    : "Le service public de données ne répond pas. Vérifiez votre connexion, puis relancez la recherche.";
+
+  /* Wikidata relie une fiche au numéro SIREN (propriété P1616) : pas de risque d'homonyme. */
+  async function activite(siren) {
+    const wd = p => json("https://www.wikidata.org/w/api.php?format=json&origin=*&" + new URLSearchParams(p));
+    const s = await wd({ action: "query", list: "search", srsearch: "haswbstatement:P1616=" + siren, srlimit: 1 });
+    const id = s.query?.search?.[0]?.title;
+    if (!id) return null;
+    const e = (await wd({ action: "wbgetentities", ids: id, props: "claims|sitelinks", sitefilter: "frwiki" })).entities[id];
+    const ids = p => (e.claims?.[p] || []).map(c => c.mainsnak?.datavalue?.value?.id).filter(Boolean);
+    const produits = [...new Set(ids("P1056"))].slice(0, 12);
+    const titre = e.sitelinks?.frwiki?.title;
+    const [noms, resume] = await Promise.all([
+      produits.length ? wd({ action: "wbgetentities", ids: produits.join("|"), props: "labels", languages: "fr" }).catch(() => null) : null,
+      titre ? json("https://fr.wikipedia.org/api/rest_v1/page/summary/" + encodeURIComponent(titre)).catch(() => null) : null,
+    ]);
+    return {
+      produits: noms ? produits.map(p => noms.entities?.[p]?.labels?.fr?.value).filter(Boolean) : [],
+      texte: resume?.extract || "", titre,
+    };
+  }
+
+  /* ---------- recherche ---------- */
+  let jeton = 0; // ignore les réponses arrivées après une nouvelle recherche
+  const etat = { ent: null, comptes: null, jeu: "societe", i: 0, act: undefined };
+
+  async function chercher(q) {
+    q = q.trim();
+    const chiffres = q.replace(/\s/g, "");
+    if (/^\d{14}$/.test(chiffres)) q = chiffres.slice(0, 9);
+    else if (/^\d{9}$/.test(chiffres)) q = chiffres;
+    if (q.length < 3) { $("#resultats").innerHTML = '<p class="msg">Tapez au moins trois caractères.</p>'; return; }
+    if (window.APERCU) { $("#resultats").innerHTML = '<p class="msg">Ceci est un aperçu : la recherche réelle fonctionnera une fois le site hébergé. L\'exemple fictif ci-dessous montre le résultat.</p>'; return; }
+    const moi = ++jeton;
+    $("#fiche").hidden = true;
+    $("#resultats").innerHTML = '<p class="msg">Recherche en cours…</p>';
+    try {
+      const d = await json(API + "?" + new URLSearchParams({ q, per_page: 20, page: 1 }));
+      if (moi !== jeton) return;
+      const rang = { GE: 0, ETI: 1, PME: 2 }, nq = q.toLowerCase();
+      const exact = r => [r.nom_raison_sociale, r.nom_complet, r.sigle].some(x => x && x.toLowerCase() === nq) ? 0 : 1;
+      const liste = (d.results || []).filter(r => r.etat_administratif !== "C")
+        .map((r, i) => ({ r, i }))
+        .sort((a, b) => exact(a.r) - exact(b.r) || (rang[a.r.categorie_entreprise] ?? 3) - (rang[b.r.categorie_entreprise] ?? 3) || a.i - b.i)
+        .slice(0, 8).map(x => x.r);
+      if (!liste.length) { $("#resultats").innerHTML = '<p class="msg">Aucune entreprise active trouvée. Essayez la raison sociale exacte ou le numéro SIREN.</p>'; return; }
+      if (/^\d{9}$/.test(q)) { $("#resultats").innerHTML = ""; return ouvrir(liste[0]); }
+      $("#resultats").innerHTML = `<p class="msg">Un groupe possède souvent plusieurs sociétés. Laquelle vous intéresse ?</p><ul class="liste">${liste.map((r, i) => `
+        <li><button type="button" data-i="${i}"><strong>${esc(r.nom_complet)}</strong><span>${esc(NAF[(r.activite_principale || "").slice(0, 2)] || "Activité non précisée")}${r.siege?.libelle_commune ? ", " + esc(r.siege.libelle_commune) : ""}</span></button></li>`).join("")}</ul>`;
+      $("#resultats").querySelectorAll("[data-i]").forEach(b => b.onclick = () => { $("#resultats").innerHTML = ""; ouvrir(liste[b.dataset.i]); });
+    } catch (e) {
+      if (moi === jeton) $("#resultats").innerHTML = `<p class="msg erreur">${messageErreur(e)}</p>`;
+    }
+  }
+
+  async function ouvrir(ent) {
+    const moi = ++jeton;
+    history.replaceState(null, "", "#siren=" + ent.siren);
+    Object.assign(etat, { ent, comptes: null, act: undefined, demo: false, panne: false });
+    rendre();
+    activite(ent.siren).catch(() => null).then(a => { if (moi === jeton) { etat.act = a; rendreActivite(); } });
+    let lignes = [];
+    try {
+      const p = new URLSearchParams({ where: `siren="${ent.siren}"`, order_by: "date_cloture_exercice desc", limit: 100 });
+      lignes = (await json(RATIOS + "?" + p)).results || [];
+    } catch (e) { etat.panne = true; }
+    if (moi !== jeton) return;
+    installer(KPI.preparerComptes(lignes));
+  }
+
+  function installer(c) {
+    const utile = ls => ls.some(l => l.ca !== null);
+    if (!utile(c.consolides) && !utile(c.societe)) {
+      const r = KPI.depuisResume(etat.ent.finances);
+      if (utile(r)) c = { consolides: [], societe: r };
+    }
+    etat.comptes = c;
+    etat.jeu = utile(c.consolides) ? "consolides" : "societe";
+    dernier();
+    rendre();
+  }
+  function dernier() {
+    const ls = etat.comptes[etat.jeu];
+    let i = ls.length - 1;
+    while (i > 0 && ls[i].ca === null) i--;
+    etat.i = Math.max(i, 0);
+  }
+
+  /* ---------- affichage ---------- */
+  function rendreActivite() {
+    const z = $("#activite"); if (!z) return;
+    const a = etat.act;
+    if (a === undefined) { z.innerHTML = '<p class="doux">Recherche de la description…</p>'; return; }
+    const code = etat.ent.activite_principale || "";
+    const off = `<p class="doux">Activité déclarée : ${esc((NAF[code.slice(0, 2)] || "non précisée").toLowerCase())}${code ? ` (code NAF ${esc(code)})` : ""}.</p>`;
+    z.innerHTML = (a?.texte ? `<p>${esc(a.texte)}${a.titre ? ` <a href="https://fr.wikipedia.org/wiki/${encodeURIComponent(a.titre)}">Lire sur Wikipédia</a>` : ""}</p>` : "")
+      + (a?.produits?.length ? `<p>Produits et services recensés :</p><ul class="produits">${a.produits.map(p => `<li>${esc(maj(p))}</li>`).join("")}</ul>` : "") + off;
+  }
+
+  function cent(l) {
+    const pas = [["Ventes", 100, ""], ["Marge brute", l.txMargeBrute, "les achats de marchandises et de matières"], ["EBE", l.txEbe, "les autres charges externes, les salaires et les impôts de production"],
+      ["Résultat d'exploitation", l.txEbit, "l'usure des équipements (amortissements et provisions)"], ["Résultat net", l.txRn, "la dette, les éléments financiers et exceptionnels, et l'impôt sur les sociétés"]]
+      .map((p, i, t) => {
+        if (!i) return p;
+        const avant = t[i - 1][1], d = avant === null || p[1] === null ? null : avant - p[1];
+        return [p[0], p[1], d === null ? "après " + p[2] : d >= 0 ? `${F.cent(d)} sont partis dans ${p[2]}` : `${F.cent(-d)} ont été regagnés sur ${p[2]}`];
+      }).filter(p => p[1] !== null);
+    if (l.ca === null || l.ca <= 0 || pas.length < 2) return "";
+    const max = Math.max(...pas.map(p => Math.abs(p[1])));
+    return `<section class="cent"><h3>Sur 100 € de ventes, il reste…</h3><ol>${pas.map(([n, v, d], i) => `
+      <li class="${v < 0 ? "neg" : ""}" style="--w:${(Math.abs(v) / max * 100).toFixed(2)}%;--n:${i}"><div class="lg"><span><b>${n}</b>${d ? ` <small>${d}</small>` : ""}</span><strong>${F.cent(v)}</strong></div><div class="barre"></div></li>`).join("")}</ol></section>`;
+  }
+
+  /* Explications : calcul avec les chiffres affichés, lecture, levier d'action. */
+  const EXPL = {
+    ca: () => ["Somme des ventes facturées sur l'exercice, hors TVA.", "Il mesure la taille et l'activité, pas la performance : on peut vendre plus et gagner moins.", "Séparer l'effet prix, l'effet volume et l'effet de périmètre (rachats, cessions)."],
+    ebe: () => ["Marge brute − autres charges externes − salaires − impôts de production.", "C'est la performance du métier lui-même, avant les choix d'investissement et de financement.", "Suivre les charges externes et la masse salariale en proportion des ventes."],
+    rn: () => ["Résultat d'exploitation ± résultat financier ± exceptionnel − impôt sur les sociétés.", "Une vente d'actif ou une provision peut le faire bondir ou chuter sans lien avec l'activité.", "Toujours le lire à côté de l'EBE."],
+    txEbe: n => [`${F.eur(n.ebe)} ÷ ${F.eur(n.ca)} = ${F.pct(n.txEbe)}`, "Il dépend beaucoup du secteur : faible dans la distribution, plus élevé dans la pharmacie ou le logiciel. Comparez avec un concurrent direct.", `Un point de taux d'EBE vaut ici ${F.eur(n.ca / 100)} par an.`],
+    caf: n => [`Autofinancement ÷ ventes : sur 100 € vendus, ${F.cent(n.caf)} financent l'avenir.`, "Cet argent sert à investir, à rembourser la dette ou à verser des dividendes.", "L'améliorer passe surtout par l'EBE et le coût de la dette."],
+    bfrJours: n => [`(Stocks + créances clients − dettes fournisseurs et autres dettes d'exploitation) ÷ ventes × 360. ${n.bfrJours > 0 ? `Cela représente environ ${F.eur(n.bfrJours * n.ca / 360)}.` : ""}`, n.bfrJours < 0 ? "Il est négatif : l'entreprise encaisse avant de payer, ce qui lui procure de la trésorerie." : "Plus il est élevé, plus il faut de trésorerie pour faire tourner l'activité.", "Encaisser plus tôt, stocker moins, négocier les délais fournisseurs."],
+    clients: n => [`Créances clients rapportées aux ventes. Un jour vaut environ ${F.eur(n.ca / 365)} de trésorerie.`, "En France, le plafond légal entre entreprises est en principe de 60 jours après la facture.", "Balance âgée, relances, acomptes."],
+    fournisseurs: () => ["Dettes fournisseurs rapportées aux achats.", "Un délai long soulage la trésorerie, mais peut signaler des retards de paiement.", "Comparer au délai clients : payer avant d'être encaissé creuse le BFR."],
+    stocks: () => ["Stock moyen rapporté à l'activité.", "Un stock qui tourne lentement immobilise de l'argent et risque de perdre de la valeur.", "Repérer les références lentes, affiner les prévisions."],
+    autonomie: n => [`Sur 100 € de bilan, ${F.cent(n.autonomie)} viennent des actionnaires et des bénéfices conservés.`, "Au-dessus de 20 %, la structure est généralement jugée correcte, selon le secteur.", "Conserver les bénéfices ou augmenter le capital."],
+    endettement: n => [`Pour 100 € de capitaux propres, l'entreprise porte ${F.cent(n.endettement)} de dettes financières.`, "Au-delà de 100 %, elle doit plus à ses prêteurs qu'elle ne possède en propre.", "À lire avec la capacité de remboursement."],
+    liquidite: n => [`Pour 100 € à payer à court terme, elle dispose de ${F.cent(n.liquidite)} d'actifs à court terme.`, "Sous 100 %, les échéances proches dépassent les ressources proches. C'est courant dans la grande distribution.", "Plan de trésorerie, étalement de la dette."],
+    remboursement: n => [`Dettes financières ÷ autofinancement annuel = ${F.ans(n.remboursement)}.`, "Les banques regardent souvent un repère de 3 à 4 ans.", "Augmenter l'autofinancement avant d'emprunter davantage."],
+  };
+  const comprendre = (k, n, nom) => { const [c, l, a] = EXPL[k](n);
+    return `<dd class="plus"><details><summary>Comprendre<span class="vh"> : ${nom}</span></summary><p><b>Calcul.</b> ${c}</p><p><b>Lecture.</b> ${l}</p><p><b>Levier.</b> ${a}</p></details></dd>`; };
+
+  function conclure(ls, i) {
+    const c = KPI.conclusion(ls, i, F); if (!c) return "";
+    const mot = { bien: "Favorable", attention: "À surveiller", info: "À compléter" };
+    return `<section class="conclusion"><h3>Conclusion et suites à donner</h3><p class="verdict">${c.titre}</p>${c.tendance ? `<p>${c.tendance}</p>` : ""}
+      <ul class="constats">${c.axes.map(a => `<li class="${a.ton}"><b>${a.nom} : ${mot[a.ton].toLowerCase()}</b> ${a.texte}</li>`).join("")}</ul>
+      <h4>Ce que je ferais ensuite</h4><ol class="suites">${c.actions.map(a => `<li><b>${a.titre}</b><span>${a.faire}</span><span class="enjeu">${a.enjeu}</span></li>`).join("")}</ol>
+      <h4>À vérifier avant de décider</h4><p>Comparer avec un concurrent du même secteur, repérer les éléments exceptionnels et contrôler si le périmètre a changé (rachat, cession, fusion).</p>
+      <p class="doux">Conclusion rédigée automatiquement à partir des comptes publics. Ce sont des pistes d'analyse, pas un diagnostic.</p></section>`;
+  }
+
+  // sens : +1 si une hausse est favorable, −1 si défavorable, 0 si neutre
+  const GROUPES = [
+    ["Rentabilité", [
+      ["ca", "Chiffre d'affaires", F.eur, 1, "Total des ventes hors taxes.", "rel"],
+      ["ebe", "EBE", F.eur, 1, "Ce que l'exploitation dégage avant amortissements, dette et impôt sur les sociétés.", "rel"],
+      ["rn", "Résultat net", F.eur, 1, "Bénéfice ou perte de l'exercice.", "rel"],
+      ["txEbe", "Taux d'EBE", F.pct, 1, "EBE ÷ chiffre d'affaires.", "pts"],
+      ["caf", "CAF sur CA", F.pct, 1, "Part des ventes transformée en autofinancement.", "pts"]]],
+    ["Cycle d'exploitation", [
+      ["bfrJours", "BFR d'exploitation", F.jours, -1, "Jours de ventes à financer entre les paiements et les encaissements.", "j"],
+      ["clients", "Délai clients", F.jours, -1, "Temps moyen d'encaissement.", "j"],
+      ["fournisseurs", "Délai fournisseurs", F.jours, 0, "Temps moyen de paiement des fournisseurs.", "j"],
+      ["stocks", "Rotation des stocks", F.jours, -1, "Durée moyenne de stockage.", "j"]]],
+    ["Structure financière", [
+      ["autonomie", "Autonomie financière", F.pct, 1, "Capitaux propres ÷ total du bilan.", "pts"],
+      ["endettement", "Taux d'endettement", F.pct, -1, "Dettes financières ÷ capitaux propres.", "pts"],
+      ["liquidite", "Liquidité", F.pct, 1, "Actifs à court terme ÷ dettes à court terme.", "pts"],
+      ["remboursement", "Capacité de remboursement", F.ans, -1, "Années d'autofinancement pour rembourser la dette.", "ans"]]],
+  ];
+  function variation(n, n1, k, sens, mode) {
+    if (!KPI.comparable(n, n1) || n[k] === null || n1[k] === null) return "";
+    const d = n[k] - n1[k]; let t;
+    if (mode === "rel") {
+      if (n1[k] <= 0 || n[k] < 0) t = (d > 0 ? "+" : "") + F.eur(d);
+      else t = F.pct(d / n1[k] * 100, true);
+    } else t = (d > 0 ? "+" : "") + (mode === "pts" ? nf(d) + " pt" : mode === "j" ? nf(d, 0) + " j" : nf(d) + " an");
+    const s = Math.sign(d) * sens;
+    return `<span class="var ${s > 0 ? "bon" : s < 0 ? "mauvais" : ""}">${t} sur un an${s > 0 ? ", favorable" : s < 0 ? ", défavorable" : ""}</span>`;
+  }
+  function kpis(n, n1) {
+    return GROUPES.map(([t, ks]) => {
+      const vus = ks.filter(k => n[k[0]] !== null);
+      return vus.length ? `<section><h3>${t}</h3><dl class="kpis">${vus.map(([k, nom, fmt, sens, def, mode]) =>
+        `<div><dt>${nom}<small>${def}</small></dt><dd>${fmt(n[k])}${variation(n, n1, k, sens, mode)}</dd>${comprendre(k, n, nom)}</div>`).join("")}</dl></section>` : "";
+    }).join("");
+  }
+
+  function ecart(n, n1) {
+    const e = KPI.ecartEbe(n, n1); if (!e) return "";
+    const s = v => (v > 0 ? "+" : "") + F.eur(v);
+    return `<section><h3>Pourquoi l'EBE a bougé</h3><table class="ecart"><tbody>
+      <tr><th scope="row">EBE de l'exercice précédent</th><td>${F.eur(n1.ebe)}</td></tr>
+      <tr><th scope="row">Effet activité <small>ventes en ${e.activite === 0 ? "stabilité" : n.ca > n1.ca ? "hausse" : "baisse"}, à taux d'EBE inchangé</small></th><td>${s(e.activite)}</td></tr>
+      <tr><th scope="row">Effet taux <small>taux d'EBE passé de ${F.pct(n1.txEbe)} à ${F.pct(n.txEbe)}</small></th><td>${s(e.taux)}</td></tr>
+      <tr class="tot"><th scope="row">EBE de l'exercice</th><td>${F.eur(n.ebe)}</td></tr></tbody></table></section>`;
+  }
+
+  function colonnes(ls, k, nom) {
+    const d = ls.slice(-8).filter(l => l[k] !== null); if (d.length < 2) return "";
+    const W = 320, H = 150, bas = 20, haut = 22;
+    const mx = Math.max(0, ...d.map(l => l[k])), mn = Math.min(0, ...d.map(l => l[k])), amp = mx - mn || 1;
+    const y = v => haut + (mx - v) / amp * (H - haut - bas - (mn < 0 ? 14 : 0)), y0 = y(0), p = W / d.length, b = Math.min(24, p * .6);
+    const fin = d[d.length - 1];
+    const forme = (x, v) => {
+      const yv = y(v), h = Math.abs(yv - y0), r = Math.min(4, h), s = v >= 0 ? 1 : -1;
+      return `M${x} ${y0}V${yv + s * r}Q${x} ${yv} ${x + r} ${yv}H${x + b - r}Q${x + b} ${yv} ${x + b} ${yv + s * r}V${y0}Z`;
+    };
+    return `<figure><figcaption><b>${nom}</b><output>${etiquette(fin, ls)} : ${F.eur(fin[k])}</output></figcaption>
+      <svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${nom}, ${d.map(l => etiquette(l, ls) + " : " + F.eur(l[k])).join(" ; ")}">
+      <line x1="0" x2="${W}" y1="${y0}" y2="${y0}" class="axe"/>
+      ${d.map((l, i) => `<g class="col" data-t="${etiquette(l, ls)} : ${F.eur(l[k])}"><rect x="${i * p}" width="${p}" height="${H}" fill="transparent"/><path class="${l[k] < 0 ? "neg" : ""}" d="${forme(i * p + (p - b) / 2, l[k])}"/><text x="${(i + .5) * p}" y="${H - 4}">${etiquette(l, ls)}</text></g>`).join("")}</svg></figure>`;
+  }
+
+  function tableau(ls) {
+    const l8 = ls.slice(-8).reverse(), ks = GROUPES.flatMap(g => g[1]);
+    return `<details><summary>Voir tous les exercices en tableau</summary><div class="defile"><table class="listing"><thead><tr><th scope="col">Clôture</th>${l8.map(l => `<th scope="col">${l.date.split("-").reverse().join("/")}</th>`).join("")}</tr></thead>
+      <tbody>${ks.map(([k, nom, fmt]) => `<tr><th scope="row">${nom}</th>${l8.map(l => `<td>${fmt(l[k])}</td>`).join("")}</tr>`).join("")}</tbody></table></div></details>`;
+  }
+
+  function csv() {
+    const ls = etat.comptes[etat.jeu], ks = GROUPES.flatMap(g => g[1]);
+    const unite = { rel: "€", pts: "%", j: "jours", ans: "années" };
+    const c = v => v === null ? "" : String(Math.round(v * 100) / 100).replace(".", ",");
+    const t = "﻿" + [["Clôture", ...ks.map(k => `${k[1]} (${unite[k[5]]})`)], ...ls.map(l => [l.date, ...ks.map(k => c(l[k[0]]))])].map(r => r.join(";")).join("\r\n");
+    const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([t], { type: "text/csv;charset=utf-8" }));
+    a.download = `comptes_${etat.ent.siren}.csv`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  }
+
+  function rendre() {
+    const { ent, comptes } = etat, z = $("#fiche"); z.hidden = false;
+    const faits = [ent.siege?.libelle_commune, EFFECTIFS[ent.tranche_effectif_salarie], ent.date_creation && "créée en " + ent.date_creation.slice(0, 4), "SIREN " + ent.siren].filter(Boolean);
+    const tete = `${etat.demo ? '<p class="bandeau">Entreprise fictive : ces chiffres sont inventés pour montrer le fonctionnement du site.</p>' : ""}
+      <h2>${esc(ent.nom_complet)}</h2><p class="doux">${faits.map(esc).join(", ")}</p>
+      <section><h3>Ce qu'elle fait et ce qu'elle vend</h3><div id="activite"></div></section>`;
+    if (!comptes) { z.innerHTML = tete + '<p class="msg">Lecture des comptes…</p>'; rendreActivite(); return; }
+    const ls = comptes[etat.jeu], n = ls[etat.i], n1 = ls[etat.i - 1];
+    if (!n || !ls.some(l => l.ca !== null)) {
+      z.innerHTML = tete + `<section><h3>Pas de chiffres exploitables</h3><p>${etat.panne ? "La base des comptes ne répond pas pour le moment. Rechargez la page dans quelques minutes."
+        : ls.some(l => l.confidentiel) ? "Cette société a déposé ses comptes en demandant la confidentialité de son compte de résultat."
+        : "Aucun compte public trouvé pour cette société. Si elle fait partie d'un groupe, essayez la maison mère ou une autre filiale."}</p></section>`;
+      rendreActivite(); return;
+    }
+    const deux = comptes.consolides.some(l => l.ca !== null) && comptes.societe.some(l => l.ca !== null);
+    const avis = [];
+    if (n.resume) avis.push("Seuls le chiffre d'affaires et le résultat net sont disponibles pour cette société.");
+    else if (etat.jeu === "consolides") avis.push("Comptes consolidés : ils couvrent le groupe et ses filiales.");
+    else if (ent.categorie_entreprise === "GE" || ent.categorie_entreprise === "ETI") avis.push("Comptes de la société seule. S'il s'agit d'une maison mère, ils ne reflètent pas les ventes de tout le groupe.");
+    if (n.confidentiel) avis.push("Le compte de résultat de cet exercice est confidentiel.");
+    const cs = KPI.constats(n, n1, F), g = colonnes(ls, "ca", "Chiffre d'affaires") + colonnes(ls, "ebe", "EBE") + colonnes(ls, "rn", "Résultat net");
+    z.innerHTML = tete + `<div class="reglages"><label>Exercice clos le <select id="ex">${ls.map((l, i) => `<option value="${i}" ${i === etat.i ? "selected" : ""}>${F.date(l.date)}</option>`).reverse().join("")}</select></label>
+      ${deux ? `<label>Périmètre <select id="jeu"><option value="consolides" ${etat.jeu === "consolides" ? "selected" : ""}>Groupe consolidé</option><option value="societe" ${etat.jeu === "societe" ? "selected" : ""}>Société seule</option></select></label>` : ""}</div>
+      ${avis.map(a => `<p class="doux">${a}</p>`).join("")}${cent(n)}
+      ${cs.length ? `<section><h3>Ce qu'un contrôleur de gestion relèverait</h3><ul class="constats">${cs.map(c => `<li class="${c.ton}"><b>${{ bien: "Point fort", attention: "À surveiller", info: "Constat" }[c.ton]}</b> ${esc(c.texte)}</li>`).join("")}</ul></section>` : ""}
+      ${ecart(n, n1)}${kpis(n, n1)}${g ? `<section><h3>Évolution</h3><div class="graphes">${g}</div></section>` : ""}
+      ${conclure(ls, etat.i)}${tableau(ls)}${window.APERCU ? "" : '<p><button type="button" class="second" id="csv">Télécharger les chiffres (CSV pour Excel)</button></p>'}`;
+    rendreActivite();
+    $("#ex").onchange = e => { etat.i = +e.target.value; rendre(); $("#ex").focus(); };
+    if (deux) $("#jeu").onchange = e => { etat.jeu = e.target.value; dernier(); rendre(); $("#jeu").focus(); };
+    if ($("#csv")) $("#csv").onclick = csv;
+    z.querySelectorAll("figure").forEach(f => { const o = f.querySelector("output"), base = o.textContent;
+      f.querySelectorAll(".col").forEach(c => { c.onpointerenter = c.onclick = () => o.textContent = c.dataset.t; });
+      f.onpointerleave = e => { if (e.pointerType === "mouse") o.textContent = base; }; });
+  }
+
+  /* ---------- exemple fictif ---------- */
+  function demo() {
+    ++jeton; $("#resultats").innerHTML = ""; if (!window.APERCU) history.replaceState(null, "", "#exemple");
+    const L = (a, ca, mb, ebe, ebit, rn, cl, fo, st, bfr, au, en, li, re) => ({ date_cloture_exercice: a + "-12-31", type_bilan: "C", confidentiality: "Public", chiffre_d_affaires: ca * 1e6, marge_brute: mb * 1e6, ebe: ebe * 1e6, ebit: ebit * 1e6, resultat_net: rn * 1e6, credit_clients_jours: cl, credit_fournisseurs_jours: fo, rotation_des_stocks_jours: st, poids_bfr_exploitation_sur_ca_jours: bfr, caf_sur_ca: (rn + ebe - ebit) / ca * 100, autonomie_financiere: au, taux_d_endettement: en, ratio_de_liquidite: li, capacite_de_remboursement: re });
+    Object.assign(etat, { demo: true, panne: false, ent: { nom_complet: "Les Vélos du Vexin (exemple)", siren: "000 000 000", activite_principale: "30.92Z", siege: { libelle_commune: "Ville fictive" }, tranche_effectif_salarie: "22", date_creation: "2009-01-01" },
+      act: { texte: "Cette entreprise imaginaire fabrique des vélos de ville et des vélos à assistance électrique, vendus à des magasins spécialisés.", produits: ["vélos de ville", "vélos électriques", "pièces détachées"] } });
+    installer(KPI.preparerComptes([L(2021, 31.2, 13.1, 3.4, 2.5, 1.7, 48, 55, 62, 51, 38, 61, 172, 1.8), L(2022, 36.8, 15.1, 4.2, 3.1, 2.1, 50, 56, 66, 55, 39, 64, 168, 1.9), L(2023, 39.5, 16, 4.4, 3.1, 2, 52, 57, 74, 62, 39, 72, 159, 2.3), L(2024, 43.1, 16.8, 4.1, 2.6, 1.5, 58, 59, 83, 74, 37, 88, 146, 3.1)]));
+  }
+
+  $("#form").onsubmit = e => { e.preventDefault(); $("#q").blur(); chercher($("#q").value); };
+  document.querySelectorAll("[data-q]").forEach(b => b.onclick = () => { $("#q").value = b.dataset.q; chercher(b.dataset.q); });
+  $("#demo").onclick = demo;
+  $(".marque").onclick = e => { e.preventDefault(); ++jeton; history.replaceState(null, "", location.pathname + location.search); $("#fiche").hidden = true; $("#resultats").innerHTML = ""; $("#q").value = ""; scrollTo(0, 0); };
+  const m = location.hash.match(/^#siren=(\d{9})$/);
+  if (m) chercher(m[1]); else if (location.hash === "#exemple" || window.APERCU) demo();
+})();
