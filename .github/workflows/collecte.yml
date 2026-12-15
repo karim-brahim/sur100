@@ -3,23 +3,31 @@ on:
   workflow_dispatch:
   push:
     paths: [collecte/collecter.py]
+concurrency: collecte
 permissions:
   contents: write
 jobs:
   collecter:
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    timeout-minutes: 180
     steps:
       - uses: actions/checkout@v4
+      - name: Reprendre les données déjà lues
+        run: |
+          if git fetch -q --depth 1 origin brut; then
+            mkdir -p ancien
+            for f in brut.json.gz liste.json; do git show FETCH_HEAD:$f > ancien/$f || rm -f ancien/$f; done
+          fi
       - run: python3 collecte/collecter.py
       - name: Enregistrer sur la branche « brut »
         run: |
-          mv brut.json.gz /tmp/
+          mv brut.json.gz liste.json /tmp/
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git checkout --orphan brut
           git rm -rfq .
-          mv /tmp/brut.json.gz .
-          git add brut.json.gz
+          mv /tmp/brut.json.gz /tmp/liste.json .
+          rm -rf ancien
+          git add brut.json.gz liste.json
           git commit -qm "Données brutes des sociétés cotées"
           git push -f origin brut
