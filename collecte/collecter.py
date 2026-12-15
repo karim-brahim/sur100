@@ -3,7 +3,7 @@
 Pour chaque rapport, on garde les montants du groupe entier (sans détail par segment) :
 {concept: {période: valeur}}. Aucune bibliothèque à installer.
 """
-import concurrent.futures as cf, gzip, json, sys, time, urllib.parse, urllib.request
+import concurrent.futures as cf, gzip, json, os, sys, time, urllib.parse, urllib.request
 
 BASE = "https://filings.xbrl.org"
 AGENT = "sur100 (projet etudiant, https://github.com/karim-brahim/sur100)"
@@ -14,11 +14,17 @@ ASML;ASM INTERNATIONAL;BE SEMICONDUCTOR;NOKIA;ERICSSON;PHILIPS;INFINEON;ENEL;IBE
 REPSOL;EQUINOR;SHELL;BP P;ENI S;LEONARDO;BAE SYSTEMS;SAAB;ROLLS-ROYCE;PRYSMIAN;NKT;ATLAS COPCO;ABB;KONE;SOLVAY;AKZO;DSM;SYENSQO;UMICORE;KESKO;AHOLD;TESCO;SAINSBURY;COLRUYT;JERONIMO;
 FERROVIAL;ACS,;SKANSKA;RANDSTAD;AMADEUS;INDRA;TIETOEVRY;SOPRA;WOLTERS;RELX;COLOPLAST;DEMANT;GN STORE;AMPLIFON;RYANAIR;INTERNATIONAL CONSOLIDATED;FINNAIR""".replace("\n", "").split(";")]
 
+# Grandes valeurs françaises, lues en premier.
+PRIORITE = """SANOFI;IPSEN;L'OREAL;L'ORÉAL;LVMH;KERING;HERMES;HERMÈS;RENAULT;VALEO;OPMOBILITY;FORVIA;FAURECIA;MICHELIN;COMPAGNIE GENERALE DES ETABLISSEMENTS;DANONE;PERNOD;REMY;RÉMY;CARREFOUR;CASINO;FNAC;ORANGE;BOUYGUES;VINCI;EIFFAGE;ENGIE;VEOLIA;TOTAL;AIR LIQUIDE;L'AIR LIQUIDE;ARKEMA;SCHNEIDER;LEGRAND;NEXANS;REXEL;SAFRAN;THALES;AIRBUS;DASSAULT;CAPGEMINI;ATOS;SOPRA;WAVESTONE;PUBLICIS;TELEPERFORMANCE;STMICRO;SOITEC;ESSILOR;BIOMERIEUX;BIOMÉRIEUX;SARTORIUS;VIRBAC;VETOQUINOL;ACCOR;AIR FRANCE;SAINT-GOBAIN;COMPAGNIE DE SAINT;ALSTOM;EDENRED;SEB;BIC;SOCIETE BIC;UBISOFT;BONDUELLE;LDC;SAVENCIA;FROMAGERIES""".split(";")
+BUDGET = 25 * 60  # secondes de lecture par exécution ; la suivante reprend là où celle-ci s'arrête
+ANCIEN = "ancien/brut.json.gz"
+LISTE = "ancien/liste.json"
+
 
 def lire(chemin, essais=4):
     for i in range(essais):
         try:
-            req = urllib.request.Request(BASE + urllib.parse.quote(chemin, safe="/?&=%"), headers={"User-Agent": AGENT})
+            req = urllib.request.Request(BASE + (chemin if chemin.startswith("/api") else urllib.parse.quote(chemin)), headers={"User-Agent": AGENT})
             with urllib.request.urlopen(req, timeout=90) as r:
                 return json.load(r)
         except Exception as e:
@@ -64,33 +70,65 @@ def extraire(r):
     return {**r, "monnaie": max(monnaies, key=monnaies.get) if monnaies else None, "faits": faits}
 
 
-def main():
+def chercher(nom):
+    q = json.dumps([{"name": "entity.name", "op": "ilike", "val": nom + "%"}])
+    return rapports({"filter": q})
+
+
+def lister():
+    """Liste des rapports, gardée d'une exécution à l'autre car la recherche est lente."""
+    if os.path.exists(LISTE) and not os.environ.get("ACTUALISER"):
+        return json.load(open(LISTE, encoding="utf-8"))
     liste = rapports({"filter[country]": "FR"})
     print("rapports français :", len(liste), flush=True)
-    for pays in ["GB", "NL", "IT", "ES", "DK", "SE", "FI", "BE", "NO", "LU", "PT"]:
-        try:
-            t = rapports({"filter[country]": pays})
-        except Exception as e:
-            print("échec", pays, e, flush=True)
-            continue
-        garde = [r for r in t if (r["nom"] or "").upper().startswith(tuple(CONCURRENTS))]
-        print(pays, len(t), "rapports, retenus :", sorted({r["nom"] for r in garde}), flush=True)
-        liste += garde
-    uniques = list({r["json"]: r for r in liste}.values())
-    print("à lire :", len(uniques), flush=True)
-    sortie, echecs = [], 0
     with cf.ThreadPoolExecutor(4) as ex:
-        for i, t in enumerate(cf.as_completed([ex.submit(extraire, r) for r in uniques])):
+        taches = {ex.submit(chercher, n): n for n in CONCURRENTS}
+        for t in cf.as_completed(taches):
             try:
-                sortie.append(t.result())
+                liste += t.result()
             except Exception as e:
-                echecs += 1
-                print("échec", str(e)[:150], flush=True)
-            if i % 100 == 0:
-                print(i, "lus", flush=True)
-    print("lus :", len(sortie), "échecs :", echecs)
-    if len(sortie) < 500:
-        sys.exit("Trop peu de rapports : on ne remplace pas les données.")
+                print("échec", taches[t], e, flush=True)
+    return liste
+
+
+def ordonner(liste, lus):
+    """Un rapport par société et par clôture. Chaque rapport contient aussi l'année précédente :
+    on lit d'abord un rapport sur deux, grandes valeurs en tête."""
+    par_societe = {}
+    for r in sorted(liste, key=lambda r: (r["erreurs"] or 0, r["json"])):
+        par_societe.setdefault(r["lei"], {}).setdefault(r["cloture"], r)
+    tetes = tuple(x.strip().upper() for x in PRIORITE + CONCURRENTS)
+    file = []
+    for d in par_societe.values():
+        for rang, c in enumerate(sorted(d, reverse=True)):
+            r = d[c]
+            if r["json"] not in lus:
+                file.append(((rang % 2, 0 if (r["nom"] or "").upper().startswith(tetes) else 1, rang), r))
+    return [r for _, r in sorted(file, key=lambda x: (x[0], x[1]["json"]))]
+
+
+def main():
+    depart = time.time()
+    sortie = json.load(gzip.open(ANCIEN, "rt", encoding="utf-8")) if os.path.exists(ANCIEN) else []
+    liste = lister()
+    lus = {r["json"] for r in sortie}
+    a_lire = ordonner(liste, lus)
+    print(f"déjà lus : {len(lus)}, à lire : {len(a_lire)}, liste en {time.time() - depart:.0f} s", flush=True)
+    debut, echecs = time.time(), 0
+    for i in range(0, len(a_lire), 24):
+        if time.time() - debut > BUDGET:
+            print("temps écoulé, la suite à la prochaine exécution", flush=True)
+            break
+        with cf.ThreadPoolExecutor(6) as ex:
+            for t in cf.as_completed([ex.submit(extraire, r) for r in a_lire[i:i + 24]]):
+                try:
+                    sortie.append(t.result())
+                except Exception as e:
+                    echecs += 1
+                    print("échec", str(e)[:150], flush=True)
+        print(f"{i + 24} / {len(a_lire)} en {time.time() - debut:.0f} s", flush=True)
+    print("total :", len(sortie), "échecs :", echecs)
+    json.dump(liste, open("liste.json", "w", encoding="utf-8"), ensure_ascii=False)
     with gzip.open("brut.json.gz", "wt", encoding="utf-8") as f:
         json.dump(sortie, f, ensure_ascii=False, separators=(",", ":"))
 
