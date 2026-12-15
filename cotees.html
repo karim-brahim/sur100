@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sur 100 € : pourquoi un groupe coté gagne quand son concurrent perd</title>
+<meta name="description" content="Comparez deux groupes cotés européens : d'où vient la variation de leur EBE, ventes ou coûts, et ce que pèsent la R&D et l'investissement.">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource-variable/bricolage-grotesque@5/index.css">
+<link rel="stylesheet" href="style.css?v=7">
+<link rel="stylesheet" href="cotees.css?v=1">
+</head>
+<body class="large">
+<header class="haut">
+  <a class="marque" href="index.html">Sur 100 €</a>
+  <nav><a href="index.html">Une entreprise</a><a href="cotees.html" aria-current="page">Concurrents cotés</a></nav>
+</header>
+<main>
+  <section class="recherche">
+    <h1>Pourquoi l'un gagne quand l'autre perd ?</h1>
+    <p class="objectif">Choisissez deux groupes cotés. Le site explique ce qui a fait bouger leur EBE : les ventes, les coûts, la R&D.</p>
+    <form id="choix" class="choix">
+      <label>Secteur <select id="secteur"></select></label>
+      <label>Société A <select id="a"></select></label>
+      <label>Société B <select id="b"></select></label>
+      <label>Exercice <select id="an"></select></label>
+    </form>
+    <div id="duels"></div>
+  </section>
+  <div id="analyse" aria-live="polite"><p class="msg">Lecture des comptes…</p></div>
+</main>
+<footer>
+  <p>Comptes annuels consolidés publiés au format européen ESEF, lus sur <a href="https://filings.xbrl.org">filings.xbrl.org</a>. <span id="maj"></span> Les groupes allemands et irlandais n'y figurent pas.</p>
+  <p>Analyse automatique, projet pédagogique de Karim Brahim. Ce site ne constitue pas un conseil en investissement.</p>
+</footer>
+<script src="cotees.js?v=1"></script>
+<script src="cotees-page.js?v=1"></script>
+</body>
+</html>

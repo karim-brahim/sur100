@@ -12,6 +12,24 @@ Projet de Karim Brahim.
 - **Explications** : chaque KPI indique son calcul, sa lecture et un levier d'action.
 - **Conclusion** : trois axes (rentabilité, trésorerie d'exploitation, solidité), puis des suites à donner classées et chiffrées.
 
+## Concurrents cotés
+
+La page `cotees.html` compare deux groupes cotés du même secteur : pourquoi l'EBE de l'un baisse quand celui de l'autre monte.
+
+- **Décomposition** : variation de l'EBE = effet ventes (à rentabilité constante) + effet de chaque poste de coût (variation de son poids dans les ventes) + autres. La somme est toujours exacte.
+- **R&D et investissement** : effort en % des ventes, comparé à la croissance et à la rentabilité des groupes du secteur (corrélation de rang de Spearman, avec un seuil de signification).
+- **Duels** : le site repère seul les paires du même secteur dont le résultat évolue en sens contraire.
+
+### Chaîne de données
+
+1. `collecte/collecter.py` lit les rapports annuels au format ESEF sur filings.xbrl.org. Il tourne sur GitHub Actions, reprend là où il s'est arrêté et enregistre le résultat sur la branche `brut`.
+2. `collecte/construire.py` reconnaît les postes malgré les noms propres à chaque groupe, et produit `donnees/cotees.json`.
+3. `cotees.js` fait les calculs, `cotees-page.js` les affiche.
+
+Pour mettre à jour : onglet Actions, « Collecte des comptes des sociétés cotées », Run workflow, puis `python3 collecte/construire.py brut.json.gz donnees/cotees.json`.
+
+Limites : les groupes allemands et irlandais sont absents de la source ; l'EBE est recalculé (résultat opérationnel + amortissements et dépréciations) et peut différer de l'EBITDA publié ; les secteurs sont classés à la main.
+
 ## Données
 
 | Source | Utilisation |
@@ -51,4 +69,4 @@ Le détail vient des cases de la liasse fiscale (FC marchandises, FF biens produ
 
 ## Tests
 
-`node --test tests/kpi.test.js`
+`node --test tests/*.js`
