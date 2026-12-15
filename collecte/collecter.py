@@ -5,6 +5,8 @@ Pour chaque rapport, on garde les montants du groupe entier (sans détail par se
 """
 import concurrent.futures as cf, gzip, json, os, sys, time, urllib.parse, urllib.request
 
+from secteurs import secteur
+
 BASE = "https://filings.xbrl.org"
 AGENT = "sur100 (projet etudiant, https://github.com/karim-brahim/sur100)"
 # Toutes les cotées françaises, plus de grands concurrents européens pour comparer.
@@ -16,7 +18,7 @@ FERROVIAL;ACS,;SKANSKA;RANDSTAD;AMADEUS;INDRA;TIETOEVRY;SOPRA;WOLTERS;RELX;COLOP
 
 # Grandes valeurs françaises, lues en premier.
 PRIORITE = """SANOFI;IPSEN;L'OREAL;L'ORÉAL;LVMH;KERING;HERMES;HERMÈS;RENAULT;VALEO;OPMOBILITY;FORVIA;FAURECIA;MICHELIN;COMPAGNIE GENERALE DES ETABLISSEMENTS;DANONE;PERNOD;REMY;RÉMY;CARREFOUR;CASINO;FNAC;ORANGE;BOUYGUES;VINCI;EIFFAGE;ENGIE;VEOLIA;TOTAL;AIR LIQUIDE;L'AIR LIQUIDE;ARKEMA;SCHNEIDER;LEGRAND;NEXANS;REXEL;SAFRAN;THALES;AIRBUS;DASSAULT;CAPGEMINI;ATOS;SOPRA;WAVESTONE;PUBLICIS;TELEPERFORMANCE;STMICRO;SOITEC;ESSILOR;BIOMERIEUX;BIOMÉRIEUX;SARTORIUS;VIRBAC;VETOQUINOL;ACCOR;AIR FRANCE;SAINT-GOBAIN;COMPAGNIE DE SAINT;ALSTOM;EDENRED;SEB;BIC;SOCIETE BIC;UBISOFT;BONDUELLE;LDC;SAVENCIA;FROMAGERIES""".split(";")
-BUDGET = 25 * 60  # secondes de lecture par exécution ; la suivante reprend là où celle-ci s'arrête
+BUDGET = 35 * 60  # secondes de lecture par exécution ; la suivante reprend là où celle-ci s'arrête
 ANCIEN = "ancien/brut.json.gz"
 LISTE = "ancien/liste.json"
 
@@ -93,7 +95,7 @@ def lister():
 
 def ordonner(liste, lus):
     """Un rapport par société et par clôture. Chaque rapport contient aussi l'année précédente :
-    on lit d'abord un rapport sur deux, grandes valeurs en tête."""
+    on lit d'abord un rapport sur deux, secteurs suivis et grandes valeurs en tête."""
     par_societe = {}
     for r in sorted(liste, key=lambda r: (r["erreurs"] or 0, r["json"])):
         par_societe.setdefault(r["lei"], {}).setdefault(r["cloture"], r)
@@ -103,7 +105,7 @@ def ordonner(liste, lus):
         for rang, c in enumerate(sorted(d, reverse=True)):
             r = d[c]
             if r["json"] not in lus:
-                file.append(((rang % 2, 0 if (r["nom"] or "").upper().startswith(tetes) else 1, rang), r))
+                file.append(((0 if secteur(r["nom"] or "") else 1, rang % 2, 0 if (r["nom"] or "").upper().startswith(tetes) else 1, rang), r))
     return [r for _, r in sorted(file, key=lambda x: (x[0], x[1]["json"]))]
 
 
