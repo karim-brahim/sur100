@@ -8,11 +8,11 @@ import concurrent.futures as cf, gzip, json, sys, time, urllib.parse, urllib.req
 BASE = "https://filings.xbrl.org"
 AGENT = "sur100 (projet etudiant, https://github.com/karim-brahim/sur100)"
 # Toutes les cotées françaises, plus de grands concurrents européens pour comparer.
-CONCURRENTS = """ASTRAZENECA;GSK PLC;NOVO NORDISK;UCB;H. LUNDBECK;ORION;RECORDATI;ALMIRALL;GRIFOLS;STELLANTIS;FERRARI;PIRELLI;VOLVO;AUTOLIV;BREMBO;
+CONCURRENTS = [x.strip() for x in """ASTRAZENECA;GSK PLC;NOVO NORDISK;UCB;H. LUNDBECK;ORION;RECORDATI;ALMIRALL;GRIFOLS;STELLANTIS;FERRARI;PIRELLI;VOLVO;AUTOLIV;BREMBO;
 HEINEKEN;CARLSBERG;DIAGEO;ANHEUSER;UNILEVER;RECKITT;ESSITY;ORKLA;INDITEX;INDUSTRIA DE DISE;HENNES;MONCLER;PANDORA;BURBERRY;BRUNELLO;PRADA;
 ASML;ASM INTERNATIONAL;BE SEMICONDUCTOR;NOKIA;ERICSSON;PHILIPS;INFINEON;ENEL;IBERDROLA;ORSTED;ØRSTED;TELEFONICA;TELEFÓNICA;TELIA;KONINKLIJKE KPN;VODAFONE;BT GROUP;TELENOR;
 REPSOL;EQUINOR;SHELL;BP P;ENI S;LEONARDO;BAE SYSTEMS;SAAB;ROLLS-ROYCE;PRYSMIAN;NKT;ATLAS COPCO;ABB;KONE;SOLVAY;AKZO;DSM;SYENSQO;UMICORE;KESKO;AHOLD;TESCO;SAINSBURY;COLRUYT;JERONIMO;
-FERROVIAL;ACS,;SKANSKA;RANDSTAD;AMADEUS;INDRA;TIETOEVRY;SOPRA;WOLTERS;RELX;COLOPLAST;DEMANT;GN STORE;AMPLIFON;RYANAIR;INTERNATIONAL CONSOLIDATED;FINNAIR""".replace("\n", "").split(";")
+FERROVIAL;ACS,;SKANSKA;RANDSTAD;AMADEUS;INDRA;TIETOEVRY;SOPRA;WOLTERS;RELX;COLOPLAST;DEMANT;GN STORE;AMPLIFON;RYANAIR;INTERNATIONAL CONSOLIDATED;FINNAIR""".replace("\n", "").split(";")]
 
 
 def lire(chemin, essais=4):
@@ -22,7 +22,7 @@ def lire(chemin, essais=4):
             with urllib.request.urlopen(req, timeout=90) as r:
                 return json.load(r)
         except Exception as e:
-            if getattr(e, "code", 0) == 404 or i == essais - 1:
+            if 400 <= getattr(e, "code", 0) < 429 or i == essais - 1:
                 raise
             time.sleep(4 * (i + 1))
 
@@ -67,14 +67,15 @@ def extraire(r):
 def main():
     liste = rapports({"filter[country]": "FR"})
     print("rapports français :", len(liste), flush=True)
-    for n in CONCURRENTS:
+    for pays in ["GB", "NL", "IT", "ES", "DK", "SE", "FI", "BE", "NO", "LU", "PT"]:
         try:
-            q = json.dumps([{"name": "entity.name", "op": "ilike", "val": n.strip() + "%"}])
-            t = rapports({"filter": q})
-            print(n, len(t), flush=True)
-            liste += t
+            t = rapports({"filter[country]": pays})
         except Exception as e:
-            print("échec", n, e, flush=True)
+            print("échec", pays, e, flush=True)
+            continue
+        garde = [r for r in t if (r["nom"] or "").upper().startswith(tuple(CONCURRENTS))]
+        print(pays, len(t), "rapports, retenus :", sorted({r["nom"] for r in garde}), flush=True)
+        liste += garde
     uniques = list({r["json"]: r for r in liste}.values())
     print("à lire :", len(uniques), flush=True)
     sortie, echecs = [], 0
