@@ -18,6 +18,7 @@ Projet de Karim Brahim.
 | --- | --- |
 | API Recherche d'entreprises (Dinum) | Identité, secteur, taille |
 | Ratios financiers BCE / INPI (DGE) | Comptes et ratios par exercice |
+| Données financières détaillées (Signaux Faibles) | Répartition des ventes : marchandises, produits fabriqués, services, export |
 | Wikidata et Wikipédia | Activité et produits, reliés par le numéro SIREN |
 
 Aucune clé d'API ni serveur : le navigateur interroge directement les services publics.
@@ -27,6 +28,12 @@ Aucune clé d'API ni serveur : le navigateur interroge directement les services 
 Les essais sur Sanofi, Valeo, Danone et Decathlon ont montré que les comptes consolidés de la base contiennent des erreurs : EBE égal au chiffre d'affaires, montants en milliers au lieu d'euros, chiffre d'affaires de l'année précédente recopié, zéros à la place de valeurs absentes.
 
 Le site écarte donc un EBE supérieur à 60 % des ventes ou très éloigné de la médiane de l'entreprise, un chiffre d'affaires 50 fois trop grand ou trop petit, et les doublons exacts. Il affiche la liste des valeurs écartées. Les ratios de BFR, de délais et de dette sont réservés aux comptes de la société seule. Ces cas sont couverts par les tests.
+
+## Répartition des ventes
+
+Le détail vient des cases de la liasse fiscale (FC marchandises, FF biens produits, FI services, FK export). Le fichier public pèse 2,6 Go, mais il est trié par SIREN : `liasse.js` n'en demande que les morceaux utiles, environ 1 Mo. Le chiffre d'affaires exact sert à vérifier qu'on lit la bonne ligne. La répartition n'est affichée que si la somme des trois postes retombe sur le chiffre d'affaires. Les comptes consolidés en sont exclus, car tout y est rangé en « marchandises ».
+
+`parquet.js` est la bibliothèque libre hyparquet (licence MIT), avec un correctif sur la taille des pages.
 
 ## Limites
 

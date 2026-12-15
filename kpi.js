@@ -187,7 +187,34 @@
     return { titre, tendance, axes, actions };
   }
 
-  const api = { conclusion, nettoyerLigne, preparerComptes, depuisResume, comparable, ecartEbe, constats, moisEntre };
+  /* Répartition des ventes, lue dans les cases de la liasse fiscale :
+     FC / 210 marchandises, FF / 214 biens produits, FI / 218 services, FJ et FK France et export.
+     Retourne null si la somme ne retombe pas sur le chiffre d'affaires. */
+  function ventes(l, caConnu, commerce) {
+    const x = l.liasse, v = k => num(x[k]) || 0, MAX = 2147483647; // au-delà, la source plafonne les montants
+    if (l.type === "K") return null; // comptes consolidés : tout y est rangé en « marchandises »
+    const simple = l.type === "S";
+    const parts = simple ? { marchandises: v("210"), biens: v("214"), services: v("218") } : { marchandises: v("FC"), biens: v("FF"), services: v("FI") };
+    const somme = parts.marchandises + parts.biens + parts.services, ca = simple ? somme : v("FL");
+    if (ca <= 0 || Object.values(parts).concat(ca).some(p => p >= MAX || p < 0)) return null;
+    const proche = (a, b) => Math.abs(a - b) <= Math.max(5, Math.abs(b) * 0.001);
+    if (!proche(somme, ca) || (caConnu && !proche(ca, caConnu))) return null;
+    // Sans détail France / export, la case « marchandises » sert parfois de case par défaut.
+    if (!simple && !commerce && parts.marchandises === ca && v("FA") + v("FB") === 0) return null;
+    const export_ = !simple && v("FJ") > 0 && proche(v("FJ") + v("FK"), ca) ? v("FK") : null;
+    return { date: l.date, ca, parts, export: export_ };
+  }
+  function dernieresVentes(liasses, comptes, commerce) {
+    const tri = [...liasses].sort((a, b) => b.date.localeCompare(a.date) || a.type.localeCompare(b.type));
+    for (const l of tri) {
+      const c = comptes.societe.find(k => k.date === l.date && k.type === l.type);
+      const r = ventes(l, c && c.ca, commerce);
+      if (r) return r;
+    }
+    return null;
+  }
+
+  const api = { ventes, dernieresVentes, conclusion, nettoyerLigne, preparerComptes, depuisResume, comparable, ecartEbe, constats, moisEntre };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.KPI = api;
 })(this);

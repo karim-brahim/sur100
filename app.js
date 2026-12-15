@@ -99,7 +99,7 @@
   async function ouvrir(ent) {
     const moi = ++jeton;
     history.replaceState(null, "", "#siren=" + ent.siren);
-    Object.assign(etat, { ent, comptes: null, act: undefined, demo: false, panne: false });
+    Object.assign(etat, { ent, comptes: null, act: undefined, demo: false, panne: false, liasses: undefined });
     rendre();
     activite(ent.siren).catch(() => null).then(a => { if (moi === jeton) { etat.act = a; rendreActivite(); } });
     let lignes = [];
@@ -109,6 +109,12 @@
     } catch (e) { etat.panne = true; }
     if (moi !== jeton) return;
     installer(KPI.preparerComptes(lignes));
+    // Détail des ventes : plus long à lire, il s'affiche quand il arrive.
+    const connus = lignes.map(l => ({ date: String(l.date_cloture_exercice).slice(0, 10), type: l.type_bilan, ca: Number(l.chiffre_d_affaires) || 0 }));
+    const delai = new Promise(r => setTimeout(r, 30000, []));
+    const lu = connus.length ? import("./liasse.js?v=4").then(m => m.lireLiasses(ent.siren, connus)).catch(() => []) : [];
+    const liasses = await Promise.race([lu, delai]);
+    if (moi === jeton) { etat.liasses = liasses; rendreVentes(); }
   }
 
   function installer(c) {
@@ -138,6 +144,21 @@
     const off = `<p class="doux">Activité déclarée : ${esc((NAF[code.slice(0, 2)] || "non précisée").toLowerCase())}${code ? ` (code NAF ${esc(code)})` : ""}.</p>`;
     z.innerHTML = (a?.texte ? `<p>${esc(a.texte)}${a.titre ? ` <a href="https://fr.wikipedia.org/wiki/${encodeURIComponent(a.titre)}">Lire sur Wikipédia</a>` : ""}</p>` : "")
       + (a?.produits?.length ? `<p>Produits et services recensés :</p><ul class="produits">${a.produits.map(p => `<li>${esc(maj(p))}</li>`).join("")}</ul>` : "") + off;
+  }
+
+  const NATURES = [["marchandises", "Revente de marchandises", "achetées puis revendues en l'état"], ["biens", "Vente de produits fabriqués", "par l'entreprise elle-même"], ["services", "Vente de services", "prestations, conseil, réparation, location…"]];
+  function rendreVentes() {
+    const z = $("#ventes"); if (!z) return;
+    const div = (etat.ent.activite_principale || "").slice(0, 2), secteur = VENTES_SECTEUR[div];
+    const enGeneral = secteur ? `<p class="doux">Dans son secteur déclaré, on vend en général : ${secteur}.</p>` : "";
+    if (etat.liasses === undefined) { z.innerHTML = `<p class="doux">Lecture du détail des ventes dans les comptes…</p>`; return; }
+    const v = etat.comptes && KPI.dernieresVentes(etat.liasses, etat.comptes, ["45", "46", "47"].includes(div));
+    if (!v) { z.innerHTML = `<p>La répartition entre marchandises, produits fabriqués et services n'est pas exploitable dans ses comptes publics.</p>${enGeneral}`; return; }
+    const l = NATURES.map(([k, nom, def]) => [nom, def, v.parts[k], v.parts[k] / v.ca * 100]).filter(x => x[2] > 0).sort((a, b) => b[2] - a[2]);
+    const pct = p => p < 0.1 ? "moins de 0,1 %" : F.pct(p);
+    z.innerHTML = `<p>Exercice ${v.date.slice(0, 4)}, société seule : ${F.eur(v.ca)} de ventes.</p><ul class="natures">${l.map(([nom, def, m, p]) =>
+      `<li style="--w:${p.toFixed(2)}%"><div class="lg"><span><b>${nom}</b> <small>${def}</small></span><span class="val"><strong>${pct(p)}</strong><small>${F.eur(m)}</small></span></div><div class="barre"></div></li>`).join("")}</ul>
+      ${v.export !== null ? `<p>${v.export > 0 ? `${pct(v.export / v.ca * 100)} des ventes sont réalisées à l'export (${F.eur(v.export)}).` : "Toutes les ventes déclarées sont réalisées en France."}</p>` : ""}${enGeneral}`;
   }
 
   function cent(l) {
@@ -266,14 +287,14 @@
     const faits = [ent.siege?.libelle_commune, EFFECTIFS[ent.tranche_effectif_salarie] && EFFECTIFS[ent.tranche_effectif_salarie] + (["GE", "ETI"].includes(ent.categorie_entreprise) ? " dans cette société seule" : ""), ent.date_creation && "créée en " + ent.date_creation.slice(0, 4), "SIREN " + ent.siren].filter(Boolean);
     const tete = `${etat.demo ? '<p class="bandeau">Entreprise fictive : ces chiffres sont inventés pour montrer le fonctionnement du site.</p>' : ""}
       <h2>${esc(ent.nom_complet)}</h2><p class="doux">${faits.map(esc).join(", ")}</p>
-      <section><h3>Ce qu'elle fait et ce qu'elle vend</h3><div id="activite"></div></section>`;
-    if (!comptes) { z.innerHTML = tete + '<p class="msg">Lecture des comptes…</p>'; rendreActivite(); return; }
+      <section><h3>Ce qu'elle fait et ce qu'elle vend</h3><div id="activite"></div><h4>Quelles ventes réalise-t-elle ?</h4><div id="ventes"></div></section>`;
+    if (!comptes) { z.innerHTML = tete + '<p class="msg">Lecture des comptes…</p>'; rendreActivite(); rendreVentes(); return; }
     const ls = comptes[etat.jeu], n = ls[etat.i], n1 = ls[etat.i - 1];
     if (!n || !ls.some(l => l.ca !== null)) {
       z.innerHTML = tete + `<section><h3>Pas de chiffres exploitables</h3><p>${etat.panne ? "La base des comptes ne répond pas pour le moment. Rechargez la page dans quelques minutes."
         : ls.some(l => l.confidentiel) ? "Cette société a déposé ses comptes en demandant la confidentialité de son compte de résultat."
         : "Aucun compte public trouvé pour cette société. Si elle fait partie d'un groupe, essayez la maison mère ou une autre filiale."}</p></section>`;
-      rendreActivite(); return;
+      rendreActivite(); rendreVentes(); return;
     }
     const deux = comptes.consolides.some(l => l.ca !== null) && comptes.societe.some(l => l.ca !== null);
     const avis = [];
@@ -292,7 +313,7 @@
       ${cs.length ? `<section><h3>Ce qu'un contrôleur de gestion relèverait</h3><ul class="constats">${cs.map(c => `<li class="${c.ton}"><b>${{ bien: "Point fort", attention: "À surveiller", info: "Constat" }[c.ton]}</b> ${esc(c.texte)}</li>`).join("")}</ul></section>` : ""}
       ${ecart(n, n1)}${kpis(n, n1)}${g ? `<section><h3>Évolution</h3><div class="graphes">${g}</div></section>` : ""}
       ${conclure(ls, etat.i)}${tableau(ls)}${window.APERCU ? "" : '<p><button type="button" class="second" id="csv">Télécharger les chiffres (CSV pour Excel)</button></p>'}`;
-    rendreActivite();
+    rendreActivite(); rendreVentes();
     $("#ex").onchange = e => { etat.i = +e.target.value; rendre(); $("#ex").focus(); };
     if (deux) $("#jeu").onchange = e => { etat.jeu = e.target.value; dernier(); rendre(); $("#jeu").focus(); };
     if ($("#csv")) $("#csv").onclick = csv;
@@ -305,7 +326,7 @@
   function demo() {
     ++jeton; $("#resultats").innerHTML = ""; if (!window.APERCU) history.replaceState(null, "", "#exemple");
     const L = (a, ca, mb, ebe, ebit, rn, cl, fo, st, bfr, au, en, li, re) => ({ date_cloture_exercice: a + "-12-31", type_bilan: "C", confidentiality: "Public", chiffre_d_affaires: ca * 1e6, marge_brute: mb * 1e6, ebe: ebe * 1e6, ebit: ebit * 1e6, resultat_net: rn * 1e6, credit_clients_jours: cl, credit_fournisseurs_jours: fo, rotation_des_stocks_jours: st, poids_bfr_exploitation_sur_ca_jours: bfr, caf_sur_ca: (rn + ebe - ebit) / ca * 100, autonomie_financiere: au, taux_d_endettement: en, ratio_de_liquidite: li, capacite_de_remboursement: re });
-    Object.assign(etat, { demo: true, panne: false, ent: { nom_complet: "Les Vélos du Vexin (exemple)", siren: "000 000 000", activite_principale: "30.92Z", siege: { libelle_commune: "Ville fictive" }, tranche_effectif_salarie: "22", date_creation: "2009-01-01" },
+    Object.assign(etat, { demo: true, panne: false, liasses: [{ date: "2024-12-31", type: "C", liasse: { FA: 5.2e6, FB: 0, FC: 5.2e6, FD: 27.8e6, FE: 7.6e6, FF: 35.4e6, FG: 2.5e6, FH: 0, FI: 2.5e6, FJ: 35.5e6, FK: 7.6e6, FL: 43.1e6 } }], ent: { nom_complet: "Les Vélos du Vexin (exemple)", siren: "000 000 000", activite_principale: "30.92Z", siege: { libelle_commune: "Ville fictive" }, tranche_effectif_salarie: "22", date_creation: "2009-01-01" },
       act: { texte: "Cette entreprise imaginaire fabrique des vélos de ville et des vélos à assistance électrique, vendus à des magasins spécialisés.", produits: ["vélos de ville", "vélos électriques", "pièces détachées"] } });
     installer(KPI.preparerComptes([L(2021, 31.2, 13.1, 3.4, 2.5, 1.7, 48, 55, 62, 51, 38, 61, 172, 1.8), L(2022, 36.8, 15.1, 4.2, 3.1, 2.1, 50, 56, 66, 55, 39, 64, 168, 1.9), L(2023, 39.5, 16, 4.4, 3.1, 2, 52, 57, 74, 62, 39, 72, 159, 2.3), L(2024, 43.1, 16.8, 4.1, 2.6, 1.5, 58, 59, 83, 74, 37, 88, 146, 3.1)]));
   }

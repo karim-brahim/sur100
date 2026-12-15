@@ -1,7 +1,7 @@
 /* Lit le détail des comptes (liasse fiscale) d'une seule entreprise dans un fichier public de 2,6 Go,
    sans le télécharger : le fichier est trié par SIREN, on ne demande que les morceaux utiles.
    Source : « Données financières détaillées des entreprises », Signaux Faibles, data.gouv.fr. */
-import { parquetMetadataAsync, parquetReadObjects, readOffsetIndex, readColumn, getSchemaPath, DEFAULT_PARSERS } from "./parquet.js";
+import { parquetMetadataAsync, parquetReadObjects, readOffsetIndex, readColumn, getSchemaPath, DEFAULT_PARSERS } from "./parquet.js?v=4";
 
 const SOURCE = "https://www.data.gouv.fr/api/1/datasets/r/c4ac8f98-2c97-4417-9070-0cbb9de03875";
 let pret = null;
@@ -84,7 +84,22 @@ export function aligner(lignes, types) {
   return utiles >= 40 && best.e <= utiles * 0.03 && second >= best.e + 8 ? best.s : -1;
 }
 
-export async function lireLiasses(siren) {
+/* Second repère : le chiffre d'affaires exact, déjà connu par l'autre base, désigne la bonne ligne. */
+export function reperer(lignes, base, i, j, connus) {
+  const ca = x => x.FL ?? ["210", "214", "218"].reduce((t, k) => t + (x[k] || 0), 0);
+  const rang = new Map(lignes.map((l, k) => [ca(l.liasse), k]));
+  const votes = new Map();
+  for (let k = i; k < j; k++) {
+    const c = connus.find(x => x.date === base[k].date && x.type === base[k].type_bilan);
+    if (!c || !(c.ca > 1000) || c.ca >= 2147483647 || !rang.has(c.ca)) continue;
+    const p = k - rang.get(c.ca);
+    votes.set(p, (votes.get(p) || 0) + 1);
+  }
+  const [meilleur] = [...votes].sort((a, b) => b[1] - a[1]);
+  return meilleur && (meilleur[1] >= 2 || j - i === 1) ? meilleur[0] : null;
+}
+
+export async function lireLiasses(siren, connus = []) {
   pret ??= ouvrir().catch(e => { pret = null; throw e; });
   const ctx = await pret, sortie = [];
   let depart = 0;
@@ -97,14 +112,16 @@ export async function lireLiasses(siren) {
     if (i < 0) continue;
     let j = i;
     while (j < n && base[j].siren === siren) j++;
+    for (const b of base) b.date = new Date(b.date_cloture_exercice).toISOString().slice(0, 10);
     const types = base.map(r => r.type_bilan), total = Number(g.columns[4].meta_data.num_values);
-    let centre = (i + j) / 2 / n * total;
+    let centre = (i + j) / 2 / n * total, demi = 15000;
     for (let essai = 0; essai < 6; essai++) {
-      const L = await fenetre(ctx, g, Math.max(0, centre - 15000), Math.min(total, centre + 15000));
-      const p = aligner(L, types);
-      if (p < 0) break;
+      const L = await fenetre(ctx, g, Math.max(0, centre - demi), Math.min(total, centre + demi));
+      const p = reperer(L, base, i, j, connus) ?? aligner(L, types);
+      if (stats.journal) stats.journal.push([essai, demi, L.length, p, i, j].join(" "));
+      if (p === -1) { if (demi > 15000) break; demi = 60000; continue; }
       if (p <= i && p + L.length >= j) {
-        for (let k = i; k < j; k++) sortie.push({ date: new Date(base[k].date_cloture_exercice).toISOString().slice(0, 10), type: base[k].type_bilan, confidentialite: base[k].confidentiality, liasse: L[k - p].liasse });
+        for (let k = i; k < j; k++) sortie.push({ date: base[k].date, type: base[k].type_bilan, confidentialite: base[k].confidentiality, liasse: L[k - p].liasse });
         break;
       }
       const moy = (L[L.length - 1].debut - L[0].debut) / (L.length - 1);
