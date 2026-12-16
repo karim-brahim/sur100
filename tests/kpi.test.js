@@ -33,7 +33,7 @@ test("0 jour et 0 % de liquidité = non renseigné", () => {
 test("conclusion : dérive du délai clients chiffrée", () => {
   const s = K.preparerComptes([L("2022-12-31", { credit_clients_jours: 50 }), L("2023-12-31", { credit_clients_jours: 60, chiffre_d_affaires: 3650, ebe: 730 })]).societe;
   const c = K.conclusion(s, 1, f), x = c.actions.find(y => /clients/.test(y.titre));
-  a.match(x.enjeu, /100 €/); a.equal(c.axes[1].ton, "attention");
+  a.match(x.enjeu, /122 €/); // 10 jours × 3 650 € × 1,2 ÷ 360 a.equal(c.axes[1].ton, "attention");
 });
 test("conclusion : données absentes signalées, aucune fausse bonne nouvelle", () => {
   const c = K.conclusion(K.preparerComptes([L("2023-12-31")]).societe, 0, f);
@@ -72,4 +72,24 @@ test("ventes : comptes de groupe et case par défaut refusés", () => {
 test("ventes : conseil à l'export", () => {
   const v = K.ventes({ date: "2024-12-31", type: "C", liasse: { FG: 475109000, FH: 28530000, FI: 503640000, FJ: 475109000, FK: 28530000, FL: 503640000 } }, null, false);
   a.equal(v.parts.services, 503640000); a.equal(v.export, 28530000);
+});
+
+// Défauts relevés par l'audit du 16/12/2026.
+test("autofinancement négatif : jamais jugé favorable", () => {
+  const s = K.preparerComptes([L("2023-12-31", { capacite_de_remboursement: 3 }), L("2024-12-31", { capacite_de_remboursement: -12, autonomie_financiere: 30, ratio_de_liquidite: 130 })]).societe;
+  const c = K.conclusion(s, 1, f); a.equal(c.axes[2].ton, "attention"); a.match(c.axes[2].texte, /négatif/);
+  a.ok(K.constats(s[1], s[0], f).some(x => /ne dégage pas/.test(x.texte)));
+});
+test("trésorerie clients : ventes TTC et 360 jours, comme la source", () => a.equal(Math.round(K.tresoClients(10, 10e6)), 333333));
+test("BFR converti sur 360 jours", () => {
+  const s = K.preparerComptes([L("2023-12-31", { poids_bfr_exploitation_sur_ca_jours: 30 }), L("2024-12-31", { poids_bfr_exploitation_sur_ca_jours: 40, chiffre_d_affaires: 3600, ebe: 720 })]).societe;
+  a.match(K.conclusion(s, 1, f).actions[0].enjeu, /100 €/);
+});
+test("publication simplifiée : comptes publics ; confidentialité partielle : non", () => {
+  a.equal(K.nettoyerLigne(L("2025-12-31", { confidentiality: "Publication simplifiee" })).ca, 1000);
+  a.equal(K.nettoyerLigne(L("2025-12-31", { confidentiality: "Partiellement confidentiel", chiffre_d_affaires: 0 })).ca, null);
+});
+test("ventes stables : on ne parle pas de baisse d'activité", () => {
+  const [n1, n] = [L("2023-12-31"), L("2024-12-31", { ebe: 150 })].map(K.nettoyerLigne), t = K.constats(n, n1, f)[0].texte;
+  a.match(t, /ventes sont stables/); a.doesNotMatch(t, /recul/);
 });

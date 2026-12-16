@@ -39,3 +39,36 @@ test("duel écarté si le montant baisse alors que la marge monte", () => {
   const l = [soc("ambigu", e({ ca: 900, ebe: 95, cogs: 530, sga: 90 })), soc("monte", e({ ca: 1000, ebe: 150, cogs: 550, sga: 100 }))];
   a.equal(C.duels(l, 2024).length, 0);
 });
+
+/* Données réelles, comparées aux communiqués officiels (M€ ou M de devise). */
+const D = require("../donnees/cotees.json").societes, g = n => D.find(c => c.nom === n), pres = (x, y, t = 0.005) => a.ok(Math.abs(x / y - 1) <= t, `${x} au lieu de ${y}`);
+test("ventes 2025 conformes aux communiqués", () => {
+  for (const [n, v] of [["Sanofi", 43626], ["Renault", 57922], ["Stellantis", 153508], ["Thales", 22136], ["L'Oréal", 44052], ["Essity", 138494], ["Carrefour", 82102]]) pres(g(n).ex[2025].n.ca, v);
+});
+test("résultat courant 2025 conforme : Renault, L'Oréal, Thales, Carrefour", () => {
+  pres(g("Renault").ex[2025].n.roc, 3632); pres(g("L'Oréal").ex[2025].n.roc, 8890); pres(g("Thales").ex[2025].n.roc, 2087); pres(g("Carrefour").ex[2025].n.roc, 2158);
+});
+test("Carrefour : EBE égal à l'EBITDA publié, en légère baisse", () => {
+  const { n, p } = g("Carrefour").ex[2025]; pres(n.ebe, 4506, 0.001); pres(p.ebe, 4522, 0.001); a.ok(n.ebe < p.ebe);
+});
+test("Renault : la perte comptable sur Nissan n'entre pas dans la mesure retenue", () => {
+  const x = C.paire(g("Renault"), 2025); a.equal(C.mesure(x), "roc"); a.ok(x.n.roc > 0);
+});
+test("amortissements complets : Stellantis, Burberry, M6", () => {
+  a.equal(g("Stellantis").ex[2024].n.dac, 7226); a.equal(g("Burberry").ex[2024].p.dac > 350, true); a.ok(g("M6").ex[2024].n.dac > 85);
+});
+test("amortissements partiels : ni EBE ni résultat avant amortissements", () => {
+  for (const n of ["Essity", "Dassault Systèmes"]) for (const e of Object.values(g(n).ex)) { a.equal(e.n.ebe, undefined); a.equal(e.n.roa, undefined); }
+});
+test("Essity : rapports à l'échelle fausse écartés", () => { for (const x of C.annees(g("Essity"))) a.ok(x.ca > 100000); });
+test("clôture de janvier à mai rattachée à l'année précédente", () => { a.equal(g("Burberry").ex[2024].fin, "2025-03-29"); a.equal(g("Inditex (Zara)").ex[2024].fin, "2025-01-31"); });
+test("aucun duel proposé avec plus de 4 mois de décalage", () => {
+  for (const s of new Set(D.map(c => c.secteur))) for (const an of [2023, 2024, 2025]) for (const d of C.duels(D.filter(c => c.secteur === s), an)) a.ok(C.ecartMois(d.a, d.b, an) <= 4);
+});
+test("croissance : la fusion de Stellantis et l'erreur d'Essity ne comptent plus", () => {
+  a.ok(Math.abs(C.effort(g("Stellantis"), "capex").croissance) < 15); const e = C.effort(g("Essity"), "capex"); a.ok(!e || Math.abs(e.croissance) < 15);
+});
+test("lien statistique refusé s'il tient à un seul groupe", () => {
+  a.equal(C.lien([1, 2, 3, 4, 5, 6, 7, 8], [1, 2, 3, 4, 5, 6, 7, 8]).solide, true);
+  a.equal(C.lien([1, 2, 3, 4, 5, 6], [2, 1, 4, 3, 5, 6]).solide, false);
+});
