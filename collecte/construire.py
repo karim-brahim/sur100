@@ -112,14 +112,20 @@ def exercices(rapport):
     return s
 
 
+def retard(r, fin):
+    return (dt.date.fromisoformat(r["cloture"]) - dt.date.fromisoformat(fin)).days
+
+
 def main(brut, sortie):
-    soc = {}
+    soc, ecarts = {}, {}
     for r in json.load(gzip.open(brut, "rt", encoding="utf-8")):
         s = secteur(r["nom"] or "")
         if not s or not r["monnaie"]:
             continue
         e = exercices(r)
-        fins = [x for x in sorted(e, reverse=True) if abs((dt.date.fromisoformat(x) - dt.date.fromisoformat(r["cloture"])).days) < 12]
+        # La date de clôture annoncée est parfois fausse (date de publication, année suivante) :
+        # on retient le dernier exercice de 12 mois réellement présent dans les comptes.
+        fins = [x for x in sorted(e, reverse=True) if -12 < retard(r, x) < 380 and postes(e[x])]
         if not fins:
             continue
         n = postes(e[fins[0]])
@@ -128,7 +134,12 @@ def main(brut, sortie):
         if not n:
             continue
         c = soc.setdefault(r["lei"], {"id": r["lei"], "nom": joli(r["nom"]), "pays": r["pays"], "secteur": s, "ex": {}})
-        c["ex"][int(fins[0][:4])] = {"fin": fins[0], "devise": r["monnaie"], "n": n, **({"p": p} if p else {}), "src": r["json"]}
+        an, ecart = int(fins[0][:4]), abs(retard(r, fins[0]))
+        if an in c["ex"] and ecarts[r["lei"], an] <= ecart:
+            continue  # un rapport à la date juste passe avant un rapport mal daté
+        ecarts[r["lei"], an] = ecart
+        c["ex"][an] = {"fin": fins[0], "devise": r["monnaie"], "n": n, **({"p": p} if p else {}), "src": r["json"]}
+    soc = {k: c for k, c in soc.items() if c["ex"]}
     liste = sorted(soc.values(), key=lambda c: (c["secteur"], c["nom"]))
     json.dump({"maj": dt.date.today().isoformat(), "source": "filings.xbrl.org", "societes": liste}, open(sortie, "w", encoding="utf-8"), ensure_ascii=False, separators=(",", ":"))
     print(len(liste), "sociétés,", sum(len(c["ex"]) for c in liste), "exercices")
