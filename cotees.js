@@ -100,7 +100,7 @@
       const r = taille(a.n, a.n.devise) / taille(b.n, b.n.devise);
       if (r > 6 || r < 1 / 6) continue;
       const da = decomposer(a.p, a.n, m), db = decomposer(b.p, b.n, m);
-      if (!da.detail || !db.detail || da.total * db.total >= 0 || Math.abs(da.dTaux) > 25 || Math.abs(db.dTaux) > 25 || da.dTaux * db.dTaux >= 0) continue;
+      if (!da.detail || !db.detail || da.total * db.total >= 0 || Math.abs(da.dTaux) > 25 || Math.abs(db.dTaux) > 25 || da.dTaux * da.total <= 0 || db.dTaux * db.total <= 0) continue;
       const [perd, gagne] = da.total < 0 ? [A, B] : [B, A];
       out.push({ a: perd, b: gagne, m, score: Math.abs(da.dTaux - db.dTaux) * Math.sqrt(Math.min(taille(a.n, a.n.devise), taille(b.n, b.n.devise)) / 1000), da: da.total < 0 ? da : db, db: da.total < 0 ? db : da });
     }

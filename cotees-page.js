@@ -47,7 +47,7 @@
     else { const p = l.flatMap((x, i) => l.slice(i + 1).map(y => [x, y])).find(([x, y]) => communs(x, y).length) || [l[0], l[1]]; Object.assign(etat, { a: p[0].id, b: (p[1] || p[0]).id, an: null }); }
   }
   function listeDuels() {
-    const d = duelsDe(etat.secteur).filter(x => !(x.a.id === etat.a && x.b.id === etat.b)).slice(0, 4);
+    const d = duelsDe(etat.secteur).filter(x => !(x.a.id === etat.a && x.b.id === etat.b)).filter((x, i, t) => { const vus = t.slice(0, i).filter(y => y.ok); return (x.ok = vus.filter(y => y.a.id === x.a.id).length < 2 && !vus.some(y => y.b.id === x.b.id)); }).slice(0, 4);
     $("#duels").innerHTML = d.length ? `<h2>Autres duels du secteur, en sens contraire</h2><ul class="duels">${d.map((x, i) => `<li><button type="button" data-i="${i}"><b>${esc(x.a.nom)} recule, ${esc(x.b.nom)} progresse</b><small>${MES[x.m].n} en ${x.an} : ${sg(x.da.dTaux)} point${Math.abs(x.da.dTaux) >= 2 ? "s" : ""} de marge contre ${sg(x.db.dTaux)}</small></button></li>`).join("")}</ul>` : "";
     $("#duels").querySelectorAll("button").forEach(b => b.onclick = () => { const x = d[b.dataset.i]; Object.assign(etat, { a: x.a.id, b: x.b.id, an: x.an }); tout(); scrollTo({ top: $("#analyse").offsetTop - 12 }); });
   }
@@ -131,7 +131,7 @@
     return `<section id="effort"><h3>R&amp;D et investissement</h3>${ph.map(p => `<p>${p}</p>`).join("")}${REPERES[etat.secteur] ? `<p class="doux"><b>Dans ce secteur :</b> ${REPERES[etat.secteur]}</p>` : ""}<div id="nuage" style="margin-top:2rem">${nuage(A, B, m)}</div>${tableSecteur(A, B, m)}</section>`;
   }
   function pistes(da, db, A, B) {
-    const q = new Set(), f = { ventes: "Ventes : volumes, prix, taux de change ou acquisition ? Le rapport annuel donne la croissance « à périmètre et change constants ».", cogs: "Coût des ventes : matières, énergie, usines moins remplies ou produits moins rentables ?", rd: "R&D : nouveaux programmes, rachat d'une société ou arrêt de projets ?", sga: "Frais commerciaux et administratifs : lancement de produit, publicité ou plan d'économies ?", achats: "Achats : prix des matières ou sous-traitance ?", perso: "Personnel : embauches, hausses de salaire ou réduction d'effectifs ?", ext: "Charges externes : loyers, transport, sous-traitance ?", autres: "Autres : restructuration, cession, litige ou dépréciation ? À isoler avant toute comparaison." };
+    const q = new Set(), f = { ventes: "Ventes : volumes, prix, taux de change ou acquisition ? Le rapport annuel donne la croissance « à périmètre et change constants ».", cogs: "Coût des ventes : matières, énergie, usines moins remplies ou produits moins rentables ?", rd: "R&D : nouveaux programmes, rachat d'une société ou arrêt de projets ?", sga: "Frais commerciaux et administratifs : lancement de produit, publicité, plan d'économies ou litige (certains groupes y comptent leurs procès) ?", achats: "Achats : prix des matières ou sous-traitance ?", perso: "Personnel : embauches, hausses de salaire ou réduction d'effectifs ?", ext: "Charges externes : loyers, transport, sous-traitance ?", autres: "Autres : restructuration, cession, litige ou dépréciation ? À isoler avant toute comparaison." };
     for (const d of [da, db]) { const { moteur, frein } = C.moteur(d); [moteur, frein].forEach(e => e && q.add(e.cle)); }
     return `<section><h3>Ce que les chiffres ne disent pas</h3><p>Les comptes montrent quel poste a bougé, pas pourquoi. À chercher dans les rapports ${de(A.nom)} et ${de(B.nom)} :</p><ul class="pistes">${[...q].map(k => `<li>${f[k]}</li>`).join("")}</ul></section>`;
   }
@@ -168,7 +168,7 @@
   for (const k of ["a", "b"]) $("#" + k).onchange = e => { etat[k] = e.target.value; tout(); };
   $("#an").onchange = e => { etat.an = +e.target.value; tout(); };
   $("#choix").onsubmit = e => e.preventDefault();
-  fetch("donnees/cotees.json?v=1").then(r => { if (!r.ok) throw new Error(r.status); return r.json(); }).then(d => {
+  fetch("donnees/cotees.json?v=3").then(r => { if (!r.ok) throw new Error(r.status); return r.json(); }).then(d => {
     D = d; D.societes = D.societes.filter(c => C.annees(c).some(x => x.ebe !== undefined || x.rop !== undefined));
     $("#maj").textContent = `${D.societes.length} groupes, données du ${d.maj.split("-").reverse().join("/")}.`;
     const h = new URLSearchParams(location.hash.slice(1)), A = soc(h.get("a")), B = soc(h.get("b"));
