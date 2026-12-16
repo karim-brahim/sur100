@@ -21,6 +21,8 @@ La page `cotees.html` compare deux groupes cotés du même secteur : pourquoi le
 - **R&D et investissement** : effort en % des ventes, comparé à la croissance et à la rentabilité des groupes du secteur (corrélation de rang de Spearman). Un lien n'est annoncé que s'il dépasse le seuil de 5 % et résiste au retrait de n'importe quel groupe. La croissance est mesurée rapport par rapport, après la dernière variation de plus de 30 % (fusion, scission, 2020).
 - **Duels** : le site repère seul les paires du même secteur dont le résultat évolue en sens contraire, avec au plus 4 mois entre les clôtures. Un exercice clos de janvier à mai est rattaché à l'année précédente.
 
+- **Monnaies** : chaque groupe reste dans sa monnaie de publication (£, $, SEK…). La conversion en euros, au taux moyen annuel de la BCE, sert à comparer les tailles. Les évolutions et les ratios ne sont pas convertis.
+
 ### Chaîne de données
 
 1. `collecte/collecter.py` lit les rapports annuels au format ESEF sur filings.xbrl.org. Il tourne sur GitHub Actions, reprend là où il s'est arrêté et enregistre le résultat sur la branche `brut`.
@@ -38,6 +40,10 @@ Limites : les groupes allemands et irlandais sont absents de la source ; l'EBE e
 | API Recherche d'entreprises (Dinum) | Identité, secteur, taille |
 | Ratios financiers BCE / INPI (DGE) | Comptes et ratios par exercice |
 | Données financières détaillées (Signaux Faibles) | Répartition des ventes : marchandises, produits fabriqués, services, export |
+| GLEIF | Lien entre le SIREN et l'identifiant LEI des sociétés cotées |
+| filings.xbrl.org (ESEF) | Comptes de groupe des sociétés cotées, dans `donnees/groupes.json` |
+| API Géo (communes) | Repère une ville dans la recherche (« roche bobois montigny-lès-cormeilles ») |
+| Banque centrale européenne | Taux de change moyens annuels, pour convertir en euros |
 | Wikidata et Wikipédia | Activité et produits, reliés par le numéro SIREN |
 
 Aucune clé d'API ni serveur : le navigateur interroge directement les services publics.

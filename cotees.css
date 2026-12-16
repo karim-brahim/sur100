@@ -27,3 +27,5 @@
 .pistes li{margin-bottom:.6rem}
 .choix label,.deux>*,.effets li>*{min-width:0}.choix select{text-overflow:ellipsis}h2{overflow-wrap:anywhere}
 .graph circle[fill=transparent]{stroke:none}
+.gros small.eur{font-size:1.15rem;font-weight:600;color:var(--encre);margin:.1rem 0 .3rem}
+.ba .nd{color:var(--a);font-weight:600}.ba.bb .nd{color:var(--b)}

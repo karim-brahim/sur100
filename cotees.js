@@ -110,8 +110,23 @@
     return a && b ? Math.round(Math.abs(Date.parse(a) - Date.parse(b)) / (30.4375 * 86400000)) : 0;
   }
 
-  const TAUX = { EUR: 1, USD: 0.9, GBP: 1.17, DKK: 0.134, SEK: 0.09, NOK: 0.086 }; // ordre de grandeur, sert seulement à comparer les tailles
-  const taille = (x, dev) => x.ca * (TAUX[dev] || 1);
+  /* Combien d'unités de monnaie pour 1 € : moyenne annuelle des taux de référence de la BCE (série EXR.A.*.EUR.SP00.A). */
+  const CHANGE = {
+    GBP: { 2019: 0.87777, 2020: 0.8897, 2021: 0.8596, 2022: 0.85276, 2023: 0.86979, 2024: 0.84662, 2025: 0.85679 },
+    USD: { 2019: 1.1195, 2020: 1.1422, 2021: 1.1827, 2022: 1.053, 2023: 1.0813, 2024: 1.0824, 2025: 1.13 },
+    SEK: { 2019: 10.5891, 2020: 10.4848, 2021: 10.1465, 2022: 10.6296, 2023: 11.4788, 2024: 11.4325, 2025: 11.0663 },
+    DKK: { 2019: 7.4661, 2020: 7.4542, 2021: 7.437, 2022: 7.4396, 2023: 7.4509, 2024: 7.4589, 2025: 7.4634 },
+    NOK: { 2019: 9.8511, 2020: 10.7228, 2021: 10.1633, 2022: 10.1026, 2023: 11.4248, 2024: 11.629, 2025: 11.7173 },
+  };
+  /* Taux de l'exercice, sinon le plus proche connu (2026 n'est pas terminé). null si la monnaie est inconnue. */
+  function change(devise, an) {
+    if (devise === "EUR") return { taux: 1, an };
+    const t = CHANGE[devise]; if (!t) return null;
+    const ans = Object.keys(t).map(Number), a = Math.min(Math.max(an, Math.min(...ans)), Math.max(...ans));
+    return { taux: t[a], an: a };
+  }
+  const enEuros = (v, devise, an) => { const c = change(devise, an); return c ? v / c.taux : null; };
+  const taille = (x, dev) => enEuros(x.ca, dev, x.an) ?? x.ca;
   /* Duels parlants : deux sociétés du même secteur dont le résultat évolue en sens contraire. */
   function duels(societes, an) {
     const out = [];
@@ -135,7 +150,7 @@
   /* Fiche du rapport sur filings.xbrl.org. Le dossier du fichier JSON, lui, ne s'ouvre pas dans un navigateur. */
   const lienRapport = src => "https://filings.xbrl.org/filing/" + src.split("/").slice(1, 6).join("-");
 
-  const api = { niveau, annees, paire, mesure, duels, POSTES, FONCTION, NATURE, ratios, decomposer, moteur, divergence, spearman, lien, mediane, effort, cloture, ecartMois, lienRapport };
+  const api = { niveau, annees, paire, mesure, duels, POSTES, FONCTION, NATURE, ratios, decomposer, moteur, divergence, spearman, lien, mediane, effort, cloture, ecartMois, lienRapport, change, enEuros };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.COTEES = api;
 })(this);

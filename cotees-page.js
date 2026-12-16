@@ -6,6 +6,8 @@
   const sg = (v, d = 1) => (nf(v, d) !== "0" && v > 0 ? "+" : "") + nf(v, d);
   const DEV = { EUR: "€", USD: "$", GBP: "£", DKK: "DKK", SEK: "SEK", NOK: "NOK", CHF: "CHF" };
   const arg = (v, dev, signe) => { const s = signe && v > 0 ? "+" : "", x = Math.abs(v), u = DEV[dev] || dev, sp = u.length > 1 ? " " : ""; return s + (x >= 1000 ? nf(v / 1000, x >= 1e5 ? 0 : 2) + " Md" : nf(v, x >= 100 ? 0 : 1) + " M") + sp + u; };
+  const SYM = dev => DEV[dev] || dev, MONNAIE = { GBP: "livres sterling (£)", USD: "dollars américains ($)", SEK: "couronnes suédoises (SEK)", DKK: "couronnes danoises (DKK)", NOK: "couronnes norvégiennes (NOK)" };
+  const euros = (v, dev, an) => dev === "EUR" || C.change(dev, an) === null ? "" : "environ " + arg(C.enEuros(v, dev, an), "EUR");
   const de = n => (/^[aeiouyéèêhœ]/i.test(n) && !/^(h(eineken|&m)|us|uc|uni)/i.test(n) ? "d'" : "de ") + esc(n);
   const pct = v => v === null ? "n.d." : nf(v) + " %";
   const MES = { ebe: { n: "EBE", d: "EBE", le: "l'EBE", def: "EBE : résultat opérationnel courant + amortissements courants, ou EBITDA courant publié par le groupe. Il exclut les éléments exceptionnels." },
@@ -62,13 +64,13 @@
     if (e.cle === "ventes") return `les ventes ${d.croissance >= 0 ? "progressent" : "reculent"} de ${pct(Math.abs(d.croissance))} (${arg(e.v, dev, true)} à rentabilité constante)`;
     if (e.cle === "autres") return `le poste « ${e.nom.toLowerCase()} » (${arg(e.v, dev, true)})`;
     const s = e.apres > e.avant;
-    return `le poste « ${e.nom} » ${s ? "pèse plus lourd" : "pèse moins lourd"} : ${nf(e.apres)} € pour 100 € de ventes, contre ${nf(e.avant)} € (${arg(e.v, dev, true)})`;
+    return `le poste « ${e.nom} » ${s ? "pèse plus lourd" : "pèse moins lourd"} : ${nf(e.apres)} ${SYM(dev)} pour 100 ${SYM(dev)} de ventes, contre ${nf(e.avant)} ${SYM(dev)} (${arg(e.v, dev, true)})`;
   }
   function fiche(c, x, d, m, cls) {
     const { moteur, frein } = C.moteur(d), hausse = d.total >= 0, dev = x.n.devise, p = x.p[m], n = x.n[m];
     const var_ = p > 0 && n > 0 ? ` (${sg((n / p - 1) * 100)} %)` : "";
     const couts = d.effets.filter(e => e.avant !== undefined).reduce((s, e) => s + e.v, 0);
-    return `<div class="${cls}"><p class="qui">${esc(c.nom)}</p><p class="gros">${arg(n, dev)}<small>${MES[m].n}, contre ${arg(p, dev)} un an plus tôt${var_}. Exercice clos le ${jour(C.cloture(c, x.n.an))}.</small></p>
+    return `<div class="${cls}"><p class="qui">${esc(c.nom)}</p><p class="gros">${arg(n, dev)}${dev === "EUR" ? "" : `<small class="eur">${euros(n, dev, x.n.an)}</small>`}<small>${MES[m].n}, contre ${arg(p, dev)} un an plus tôt${var_}. Exercice clos le ${jour(C.cloture(c, x.n.an))}.</small></p>
       <p><b>${hausse ? "Principal facteur de hausse" : "Principal facteur de baisse"} :</b> ${cause(moteur, d, dev) || "pas de poste dominant"}.</p>
       ${frein ? `<p><b>${hausse ? "Ce qui le freine" : "Ce qui limite la baisse"} :</b> ${cause(frein, d, dev)}.</p>` : ""}
       <p class="doux">Au total : ventes ${arg(d.effets[0].v, dev, true)}${d.detail ? `, coûts détaillés ${arg(couts, dev, true)}, autres ${arg(d.effets.at(-1).v, dev, true)}` : ", ensemble des coûts " + arg(d.effets.at(-1).v, dev, true)}.</p>
@@ -78,7 +80,7 @@
   /* ---------- graphiques ---------- */
   function barres(div, A, B) {
     const l = [...div].sort((x, y) => (x.cle === "autres") - (y.cle === "autres") || Math.abs(y.ecart) - Math.abs(x.ecart)), max = Math.max(...l.flatMap(x => [Math.abs(x.a ?? 0), Math.abs(x.b ?? 0)]), 0.1);
-    const ba = (v, cl, nom) => v === null ? `<div class="ba"><span style="left:calc(50% + 6px)" class="doux">${esc(nom)} : non publié</span></div>` : `<div class="ba ${cl} ${v < 0 ? "n" : ""}"><i style="width:${Math.abs(v) / max * 34}%;${v < 0 ? "right" : "left"}:50%"></i><span style="${v < 0 ? "right" : "left"}:calc(50% + ${Math.abs(v) / max * 34}% + 5px)">${sg(v)}</span></div>`;
+    const ba = (v, cl, nom) => v === null ? `<div class="ba ${cl}"><span style="left:calc(50% + 6px)" class="nd" title="${esc(nom)}">non publié</span></div>` : `<div class="ba ${cl} ${v < 0 ? "n" : ""}"><i style="width:${Math.abs(v) / max * 34}%;${v < 0 ? "right" : "left"}:50%"></i><span style="${v < 0 ? "right" : "left"}:calc(50% + ${Math.abs(v) / max * 34}% + 5px)">${sg(v)}</span></div>`;
     const nom = k => k === "ventes" ? "Ventes" : k === "autres" ? "Autres produits et charges" : C.POSTES[k];
     return `<ul class="effets">${l.map(x => `<li><b>${nom(x.cle)}</b><div class="axeh">${ba(x.a, "", A.nom)}${ba(x.b, "bb", B.nom)}</div></li>`).join("")}</ul>`;
   }
@@ -89,10 +91,10 @@
     const X = a => g + (a - x0) / (x1 - x0 || 1) * (W - g - d), Y = t => h + (hi - t) / (hi - lo || 1) * (H - h - b);
     const pas = [1, 2, 5, 10, 20, 50].find(p => (hi - lo) / p <= 5) || 100, gr = []; for (let t = Math.ceil(lo / pas) * pas; t <= hi; t += pas) gr.push(t);
     const an = []; for (let a = x0; a <= x1; a++) an.push(a);
-    return `<section><h3>${MES[m].n} pour 100 € de ventes, année par année</h3><p class="legende"><span class="cleA">${esc(A.nom)}</span><span class="cleB">${esc(B.nom)}</span></p><div class="graph"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Taux de ${MES[m].n} de ${esc(A.nom)} et ${esc(B.nom)} de ${x0} à ${x1}">
-      ${gr.map(t => `<line class="grille" x1="${g}" x2="${W - d}" y1="${Y(t)}" y2="${Y(t)}"/><text class="fin" x="${g - 6}" y="${Y(t) + 4}">${nf(t, 0)} €</text>`).join("")}${an.map(a => `<text class="mil" x="${X(a)}" y="${H - 6}">${a}</text>`).join("")}
+    return `<section><h3>${MES[m].n} en % des ventes, année par année</h3><p class="legende"><span class="cleA">${esc(A.nom)}</span><span class="cleB">${esc(B.nom)}</span></p><div class="graph"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Taux de ${MES[m].n} de ${esc(A.nom)} et ${esc(B.nom)} de ${x0} à ${x1}">
+      ${gr.map(t => `<line class="grille" x1="${g}" x2="${W - d}" y1="${Y(t)}" y2="${Y(t)}"/><text class="fin" x="${g - 6}" y="${Y(t) + 4}">${nf(t, 0)} %</text>`).join("")}${an.map(a => `<text class="mil" x="${X(a)}" y="${H - 6}">${a}</text>`).join("")}
       ${s.map((l, i) => `<path class="${"l" + "ab"[i]}" d="${l.map((p, j) => (j ? "L" : "M") + X(p.an) + " " + Y(p.v)).join("")}"/>${l.map(p => `<circle class="${"p" + "ab"[i]}" cx="${X(p.an)}" cy="${Y(p.v)}" r="4.5"/>`).join("")}`).join("")}
-      ${an.map(a => `<g data-t="${a} : ${s.map((l, i) => { const p = l.find(q => q.an === a); return p ? esc([A, B][i].nom) + " " + nf(p.v) + " €" : ""; }).filter(Boolean).join(", ")}"><rect x="${X(a) - (W - g - d) / an.length / 2}" y="0" width="${(W - g - d) / an.length}" height="${H}" fill="transparent"/></g>`).join("")}</svg></div><p class="info">Touchez une année pour lire les valeurs. Chaque point vient du rapport de l'année : une cession ou une acquisition peut créer une marche.</p></section>`;
+      ${an.map(a => `<g data-t="${a} : ${s.map((l, i) => { const p = l.find(q => q.an === a); return p ? esc([A, B][i].nom) + " " + nf(p.v) + " %" : ""; }).filter(Boolean).join(", ")}"><rect x="${X(a) - (W - g - d) / an.length / 2}" y="0" width="${(W - g - d) / an.length}" height="${H}" fill="transparent"/></g>`).join("")}</svg></div><p class="info">Touchez une année pour lire les valeurs. Chaque point vient du rapport de l'année : une cession ou une acquisition peut créer une marche.</p></section>`;
   }
   function nuage(A, B, m) {
     const mS = m === "rop" ? "rop" : "roa"; // mesure disponible pour tout le secteur
@@ -116,22 +118,22 @@
     const med = k => C.mediane(l.map(x => k(x)));
     const cel = (v, u = " %") => `<td>${v === null || v === undefined ? "n.d." : nf(v) + u}</td>`;
     const T = x => x.f[m] / x.f.ca * 100;
-    return `<details><summary>Voir les ${l.length} groupes du secteur en tableau</summary><div class="tab"><table><thead><tr><th scope="col">Groupe</th><th scope="col">Dernier exercice</th><th scope="col">Ventes</th><th scope="col">Taux de ${MES[m].d}</th><th scope="col">R&amp;D / ventes</th><th scope="col">Invest. / ventes</th><th scope="col">Croissance par an</th></tr></thead><tbody>
-      ${l.map(x => `<tr class="${[A.id, B.id].includes(x.c.id) ? "sel" : ""}"><th scope="row">${esc(x.c.nom)}</th><td>${x.f.an}</td><td>${arg(x.f.ca, x.f.devise)}</td>${cel(T(x))}${cel(x.r.rd)}${cel(x.r.capex)}${cel(x.e?.croissance)}</tr>`).join("")}
-      <tr class="sel"><th scope="row">Médiane</th><td></td><td></td>${cel(med(T))}${cel(med(x => x.r.rd))}${cel(med(x => x.r.capex))}${cel(med(x => x.e?.croissance))}</tr></tbody></table></div></details>`;
+    return `<details><summary>Voir les ${l.length} groupes du secteur en tableau</summary><div class="tab"><table><thead><tr><th scope="col">Groupe</th><th scope="col">Dernier exercice</th><th scope="col">Ventes</th><th scope="col">Ventes en euros</th><th scope="col">Taux de ${MES[m].d}</th><th scope="col">R&amp;D / ventes</th><th scope="col">Invest. / ventes</th><th scope="col">Croissance par an</th></tr></thead><tbody>
+      ${l.map(x => `<tr class="${[A.id, B.id].includes(x.c.id) ? "sel" : ""}"><th scope="row">${esc(x.c.nom)}</th><td>${x.f.an}</td><td>${arg(x.f.ca, x.f.devise)}</td><td>${arg(C.enEuros(x.f.ca, x.f.devise, x.f.an) ?? x.f.ca, "EUR")}</td>${cel(T(x))}${cel(x.r.rd)}${cel(x.r.capex)}${cel(x.e?.croissance)}</tr>`).join("")}
+      <tr class="sel"><th scope="row">Médiane</th><td></td><td></td><td></td>${cel(med(T))}${cel(med(x => x.r.rd))}${cel(med(x => x.r.capex))}${cel(med(x => x.e?.croissance))}</tr></tbody></table></div></details>`;
   }
   function structure(A, B, a, b, m) {
     const ra = { ...C.ratios(a.n) }, rb = { ...C.ratios(b.n) }, pa = C.ratios(a.p), pb = C.ratios(b.p);
     for (const [r, x] of [[ra, a.n], [rb, b.n], [pa, a.p], [pb, b.p]]) r.m = x[m] / x.ca * 100;
     const l = [["cogs", C.POSTES.cogs], ["achats", C.POSTES.achats], ["perso", C.POSTES.perso], ["ext", C.POSTES.ext], ["rd", "R&D"], ["sga", C.POSTES.sga], ["m", MES[m].n], ["capex", "Investissement"]].filter(([k]) => ra[k] !== null || rb[k] !== null);
-    const c = v => v === null ? "n.d." : nf(v) + " €";
-    return `<section><h3>Sur 100 € de ventes, où va l'argent ?</h3><div class="tab"><table><thead><tr><th scope="col">Pour 100 € de ventes</th><th scope="col">${esc(A.nom)} ${etat.an - 1}</th><th scope="col">${esc(A.nom)} ${etat.an}</th><th scope="col">${esc(B.nom)} ${etat.an - 1}</th><th scope="col">${esc(B.nom)} ${etat.an}</th></tr></thead><tbody>
+    const c = v => v === null ? "n.d." : nf(v);
+    return `<section><h3>Sur 100 de ventes, où va l'argent ?</h3><p class="doux">Chaque groupe dans sa monnaie : pour 100 € de ventes, ou 100 £, ou 100 $. Les colonnes sont donc comparables sans conversion.</p><div class="tab"><table><thead><tr><th scope="col">Pour 100 de ventes</th><th scope="col">${esc(A.nom)} ${etat.an - 1}</th><th scope="col">${esc(A.nom)} ${etat.an}</th><th scope="col">${esc(B.nom)} ${etat.an - 1}</th><th scope="col">${esc(B.nom)} ${etat.an}</th></tr></thead><tbody>
       ${l.map(([k, n]) => `<tr class="${k === "m" ? "sel" : ""}"><th scope="row">${esc(n)}</th><td>${c(pa[k])}</td><td>${c(ra[k])}</td><td>${c(pb[k])}</td><td>${c(rb[k])}</td></tr>`).join("")}</tbody></table></div>
-      <p class="doux">« n.d. » : le groupe ne publie pas cette ligne. Certains détaillent leurs coûts par fonction (coût des ventes, R&D), d'autres par nature (achats, personnel).</p></section>`;
+      <p class="doux">« n.d. » : la base ne donne pas cette ligne sous une forme lisible. Le groupe peut la détailler dans les notes de son rapport. Certains détaillent leurs coûts par fonction (coût des ventes, R&D), d'autres par nature (achats, personnel).</p></section>`;
   }
   function effortDeux(A, B, a, b, m) {
     const ra = C.ratios(a.n), rb = C.ratios(b.n), ph = [];
-    if (ra.rd !== null && rb.rd !== null) { const d = ra.rd - rb.rd, [h, l] = d >= 0 ? [A, B] : [B, A]; ph.push(Math.abs(d) < 0.5 ? `Les deux groupes consacrent une part proche de leurs ventes à la R&D (${pct(ra.rd)} et ${pct(rb.rd)}).` : `${esc(h.nom)} consacre ${pct(Math.max(ra.rd, rb.rd))} de ses ventes à la R&D, contre ${pct(Math.min(ra.rd, rb.rd))} pour ${esc(l.nom)}. Soit ${nf(Math.abs(d))} € de charges de plus pour 100 € de ventes. À comparer avec prudence : une partie de la R&D peut être inscrite à l'actif au lieu de passer en charge.`); }
+    if (ra.rd !== null && rb.rd !== null) { const d = ra.rd - rb.rd, [h, l] = d >= 0 ? [A, B] : [B, A]; ph.push(Math.abs(d) < 0.5 ? `Les deux groupes consacrent une part proche de leurs ventes à la R&D (${pct(ra.rd)} et ${pct(rb.rd)}).` : `${esc(h.nom)} consacre ${pct(Math.max(ra.rd, rb.rd))} de ses ventes à la R&D, contre ${pct(Math.min(ra.rd, rb.rd))} pour ${esc(l.nom)}. Soit ${nf(Math.abs(d))} de charges de plus pour 100 de ventes. À comparer avec prudence : une partie de la R&D peut être inscrite à l'actif au lieu de passer en charge.`); }
     else if (ra.rd !== null || rb.rd !== null) ph.push(`${esc(ra.rd !== null ? A.nom : B.nom)} consacre ${pct(ra.rd ?? rb.rd)} de ses ventes à la R&D. ${esc(ra.rd !== null ? B.nom : A.nom)} ne publie pas ce montant.`);
     for (const [c, r, x] of [[A, ra, a], [B, rb, b]]) if (r.capex !== null) ph.push(`${esc(c.nom)} investit ${pct(r.capex)} de ses ventes${r.capexDa === null ? "" : `, soit ${nf(r.capexDa)} fois ses amortissements courants`}.`);
     if (ph.some(p => p.includes("amortissements courants"))) ph.push("Repère : autour de 1, l'investissement compense l'usure comptable. Une seule année ne suffit pas pour conclure, et les rachats d'entreprises n'y figurent pas.");
@@ -150,6 +152,12 @@
     const le = MES[m].le, titre = sa !== sb ? `En ${etat.an}, ${le} ${de((sa ? B : A).nom)} baisse et celui ${de((sa ? A : B).nom)} monte` : `En ${etat.an}, ${le} ${sa ? "monte" : "baisse"} chez ${esc(A.nom)} et chez ${esc(B.nom)}`;
     const div = C.divergence(da, db, a.p, b.p), comp = div.filter(x => x.a !== null && x.b !== null).sort((x, y) => Math.abs(y.ecart) - Math.abs(x.ecart))[0], nomK = k => k === "ventes" ? "les ventes" : k === "autres" ? "les autres produits et charges" : `le poste « ${C.POSTES[k]} »`;
     const notes = [];
+    for (const [c, x] of [[A, a], [B, b]]) {
+      const ch = x.n.devise !== "EUR" && C.change(x.n.devise, x.n.an);
+      if (ch) notes.push(`<b>${esc(c.nom)} publie ses comptes en ${MONNAIE[x.n.devise] || esc(x.n.devise)}</b>, pas en euros. La conversion est donnée pour comparer les tailles, au taux moyen ${ch.an} de la BCE : 1 € = ${nf(ch.taux, 3)} ${SYM(x.n.devise)}. Les évolutions sont calculées dans la monnaie d'origine, pour ne pas mélanger la gestion et le taux de change.`);
+    }
+    if (A.pays === "GB" || B.pays === "GB") { const l = [[A, a], [B, b]].filter(([c, x]) => c.pays === "GB" && x.n.devise !== "GBP"); if (l.length) notes.push(`À savoir : une société britannique ne publie pas toujours en livres. ${l.map(([c, x]) => `${esc(c.nom)} a choisi ${x.n.devise === "USD" ? "le dollar" : x.n.devise === "EUR" ? "l'euro" : esc(x.n.devise)}`).join(", ")}.`); }
+    for (const c of [A, B]) { const der = Math.max(...Object.keys(c.ex)); if (der < Math.max(...D.societes.flatMap(x => Object.keys(x.ex).map(Number))) - 1) notes.push(`Le dernier rapport ${de(c.nom)} disponible dans la base porte sur ${der}. Les suivants existent peut-être, mais la source ne les propose pas.`); }
     notes.push(MES[m].def);
     if (m === "roa" || m === "rop") for (const [c, x] of [[A, a], [B, b]]) if (x.n.roc !== undefined && x.p.roc !== undefined && Math.abs(x.n.roc - x.n.rop) > 0.01 * x.n.ca) notes.push(`<b>Hors éléments exceptionnels</b>, le résultat opérationnel courant ${de(c.nom)} est de ${arg(x.n.roc, x.n.devise)}, contre ${arg(x.p.roc, x.p.devise)} un an plus tôt.`);
     for (const [c, x] of [[A, a], [B, b]]) {
@@ -160,7 +168,7 @@
     const mois = C.ecartMois(A, B, etat.an);
     if (mois >= 1) notes.push(`<b>Exercices décalés de ${mois} mois</b> (${jour(C.cloture(A, etat.an))} et ${jour(C.cloture(B, etat.an))})${mois > 4 ? " : les deux groupes n'ont pas connu la même conjoncture, la comparaison est fragile." : "."}`);
     z.innerHTML = `<section><h2>${titre}</h2><div class="deux">${fiche(A, a, da, m, "A")}${fiche(B, b, db, m, "B")}</div>${notes.map(n => `<p class="doux">${n}</p>`).join("")}</section>
-      <section><h3>Baisse des coûts ou hausse des ventes ?</h3><p>Effet de chaque poste sur ${le}, pour 100 € de ventes de l'année précédente. À droite, le poste améliore le résultat. À gauche, il le dégrade.${comp ? ` <b>Ce qui sépare le plus les deux groupes : ${nomK(comp.cle)}</b> (${sg(comp.a)} € contre ${sg(comp.b)} €).` : ""}</p>
+      <section><h3>Baisse des coûts ou hausse des ventes ?</h3><p>Effet de chaque poste sur ${le}, pour 100 de ventes de l'année précédente. À droite, le poste améliore le résultat. À gauche, il le dégrade.${comp ? ` <b>Ce qui sépare le plus les deux groupes : ${nomK(comp.cle)}</b> (${sg(comp.a)} contre ${sg(comp.b)}).` : ""}</p>
       <p class="legende"><span class="cleA">${esc(A.nom)}</span><span class="cleB">${esc(B.nom)}</span></p>${barres(div, A, B)}</section>
       ${structure(A, B, a, b, m)}${courbes(A, B, m)}${effortDeux(A, B, a, b, m)}${pistes(da, db, A, B)}
       <section class="sources"><h3>Sources</h3><ul>${[A, B].map(c => { const e = c.ex[etat.an] || c.ex[etat.an + 1]; return `<li><a href="${esc(C.lienRapport(e.src))}" target="_blank" rel="noopener">Rapport annuel ${de(c.nom)}</a> <small>exercice clos le ${e.fin.split("-").reverse().join("/")}, format ESEF</small></li>`; }).join("")}</ul>
@@ -180,11 +188,14 @@
   for (const k of ["a", "b"]) $("#" + k).onchange = e => { etat[k] = e.target.value; tout(); };
   $("#an").onchange = e => { etat.an = +e.target.value; tout(); };
   $("#choix").onsubmit = e => e.preventDefault();
-  fetch("donnees/cotees.json?v=4").then(r => { if (!r.ok) throw new Error(r.status); return r.json(); }).then(d => {
+  fetch("donnees/cotees.json?v=5").then(r => { if (!r.ok) throw new Error(r.status); return r.json(); }).then(d => {
     D = d; D.societes = D.societes.filter(c => C.annees(c).some(x => ["ebe", "roc", "roa", "rop"].some(m => x[m] !== undefined)));
     $("#maj").textContent = `${D.societes.length} groupes, données du ${d.maj.split("-").reverse().join("/")}.`;
     const h = new URLSearchParams(location.hash.slice(1)), A = soc(h.get("a")), B = soc(h.get("b"));
-    if (A && B && A.secteur === B.secteur && A !== B) Object.assign(etat, { secteur: A.secteur, a: A.id, b: B.id, an: +h.get("an") });
+    if (A && !B) { // lien venu de la page d'accueil : on choisit un concurrent
+      const d = duelsDe(A.secteur).find(x => x.a === A || x.b === A), autre = d ? (d.a === A ? d.b : d.a) : duSecteur(A.secteur).find(c => c !== A && communs(A, c).length) || duSecteur(A.secteur).find(c => c !== A);
+      Object.assign(etat, { secteur: A.secteur, a: A.id, b: autre.id, an: d ? d.an : null });
+    } else if (A && B && A.secteur === B.secteur && A !== B) Object.assign(etat, { secteur: A.secteur, a: A.id, b: B.id, an: +h.get("an") });
     else choisirSecteur("Pharmacie");
     tout();
   }).catch(() => { $("#analyse").innerHTML = `<p class="msg erreur">Les données n'ont pas pu être lues. Vérifiez votre connexion, puis rechargez la page.</p>`; });

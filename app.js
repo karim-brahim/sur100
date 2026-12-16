@@ -65,8 +65,39 @@
   }
 
   /* ---------- recherche ---------- */
+  /* Société cotée : l'annuaire mondial GLEIF relie le SIREN à l'identifiant LEI, qui ouvre les comptes du groupe. */
+  let groupes = null;
+  async function groupeCote(siren) {
+    const ecrits = siren + "," + siren.replace(/(...)(?=.)/g, "$1 "); // l'annuaire écrit le SIREN avec ou sans espaces
+    const d = await json("https://api.gleif.org/api/v1/lei-records?" + new URLSearchParams({ "filter[entity.registeredAs]": ecrits }));
+    const ids = (d.data || []).filter(x => x.attributes.entity.jurisdiction === "FR").map(x => x.attributes.lei);
+    if (!ids.length) return null;
+    groupes ??= json("donnees/groupes.json?v=1").catch(e => { groupes = null; throw e; });
+    const g = (await groupes).groupes, id = ids.find(x => g[x]);
+    return id ? { id, ...g[id] } : null;
+  }
+
   let jeton = 0; // ignore les réponses arrivées après une nouvelle recherche
   const etat = { ent: null, comptes: null, jeu: "societe", i: 0, act: undefined };
+
+  const CONSEIL = "Une enseigne n'est pas toujours une société : un magasin franchisé appartient souvent à une société qui porte un autre nom. Ce nom et son numéro SIREN figurent sur le ticket de caisse, la facture ou les mentions légales.";
+  const simple = x => String(x || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/['’-]/g, " ").replace(/\bste?\b/g, m => m === "st" ? "saint" : "sainte").replace(/\s+/g, " ").trim();
+  /* L'annuaire cherche dans les noms, pas dans les adresses. On repère donc une commune à la fin de la recherche. */
+  async function villeDans(q) {
+    const mots = q.split(/\s+/);
+    for (let i = 1; i < mots.length && i < 5; i++) {
+      const fin = mots.slice(i).join(" ");
+      if (fin.length < 3) continue;
+      const l = await json("https://geo.api.gouv.fr/communes?" + new URLSearchParams({ nom: fin, fields: "nom,code", limit: 10 })).catch(() => []);
+      const c = l.filter(x => simple(x.nom) === simple(fin));
+      if (c.length) return { reste: mots.slice(0, i).join(" "), nom: c[0].nom, codes: c.map(x => x.code).join(",") };
+    }
+    return null;
+  }
+  function lieu(r, ville) {
+    const e = ville && r.matching_etablissements?.find(x => ville.codes.split(",").includes(x.commune)), v = e ? e.libelle_commune : r.siege?.libelle_commune;
+    return v ? ", " + esc(v) : "";
+  }
 
   async function chercher(q) {
     q = q.trim();
@@ -79,20 +110,38 @@
     $("#fiche").hidden = true;
     $("#resultats").innerHTML = '<p class="msg">Recherche en cours…</p>';
     try {
-      const d = await json(API + "?" + new URLSearchParams({ q, per_page: 20, page: 1 }));
+      const appel = p => json(API + "?" + new URLSearchParams({ per_page: 20, page: 1, ...p })).then(d => d.results || []);
+      const siren = /^\d{9}$/.test(q);
+      // Les grandes sociétés sont demandées à part : sinon des dizaines d'homonymes les repoussent hors de la liste.
+      let trouves = (await Promise.all([appel({ q }), siren ? [] : appel({ q, categorie_entreprise: "GE,ETI" }).catch(() => [])])).flat();
+      let intro = "Laquelle vous intéresse ? Un groupe possède souvent plusieurs sociétés, et des entreprises sans lien entre elles portent parfois le même nom.", ville = null;
+      if (!trouves.length && !siren) {
+        ville = await villeDans(q);
+        if (ville) {
+          trouves = (await appel({ q: ville.reste, code_commune: ville.codes })).filter(r => !r.matching_etablissements?.length || r.matching_etablissements.some(e => e.etat_administratif === "A" && ville.codes.split(",").includes(e.commune)));
+          intro = `« ${esc(ville.reste)} » à ${esc(ville.nom)} :`;
+          if (!trouves.length) {
+            trouves = await appel({ q: ville.reste });
+            if (trouves.length) intro = `Aucune société déclarée sous le nom « ${esc(ville.reste)} » à ${esc(ville.nom)}. ${CONSEIL} Voici les sociétés de ce nom dans d'autres villes :`;
+          }
+          q = ville.reste;
+        }
+      }
       if (moi !== jeton) return;
+      trouves = [...new Map(trouves.map(r => [r.siren, r])).values()];
       const plat = x => String(x || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
       const rang = { GE: 0, ETI: 1, PME: 2 }, nq = plat(q);
       // Nom exact, puis nom qui contient la recherche, puis le reste (marques, dirigeants, homonymes).
       const exact = r => { const n = [r.nom_raison_sociale, r.nom_complet, r.sigle].map(plat); return n.includes(nq) ? 0 : n.some(x => (" " + x).includes(" " + nq)) ? 1 : 2; };
-      const liste = (d.results || []).filter(r => r.etat_administratif !== "C" && (r.nom_complet || r.nom_raison_sociale))
+      const taille = r => rang[r.categorie_entreprise] ?? 3;
+      const liste = trouves.filter(r => r.etat_administratif !== "C" && (r.nom_complet || r.nom_raison_sociale))
         .map((r, i) => ({ r, i }))
-        .sort((a, b) => exact(a.r) - exact(b.r) || (rang[a.r.categorie_entreprise] ?? 3) - (rang[b.r.categorie_entreprise] ?? 3) || a.i - b.i)
-        .slice(0, 8).map(x => x.r);
-      if (!liste.length) { $("#resultats").innerHTML = '<p class="msg">Aucune entreprise active trouvée. Essayez la raison sociale exacte ou le numéro SIREN.</p>'; return; }
+        .sort((a, b) => (exact(a.r) === 2) - (exact(b.r) === 2) || taille(a.r) - taille(b.r) || exact(a.r) - exact(b.r) || a.i - b.i)
+        .slice(0, 10).map(x => x.r);
+      if (!liste.length) { $("#resultats").innerHTML = '<p class="msg">Aucune entreprise active trouvée. Essayez la raison sociale exacte ou le numéro SIREN.</p>' + (siren ? "" : `<p class="doux">${CONSEIL}</p>`); return; }
       if (/^\d{9}$/.test(q)) { $("#resultats").innerHTML = ""; return ouvrir(liste[0]); }
-      $("#resultats").innerHTML = `<p class="msg">Un groupe possède souvent plusieurs sociétés. Laquelle vous intéresse ?</p><ul class="liste">${liste.map((r, i) => `
-        <li><button type="button" data-i="${i}"><strong>${esc(r.nom_complet)}</strong><span>${esc(NAF[(r.activite_principale || "").slice(0, 2)] || "Activité non précisée")}${r.siege?.libelle_commune ? ", " + esc(r.siege.libelle_commune) : ""}</span></button></li>`).join("")}</ul>`;
+      $("#resultats").innerHTML = `<p class="msg">${intro}</p><ul class="liste">${liste.map((r, i) => `
+        <li><button type="button" data-i="${i}"><strong>${esc(r.nom_complet)}</strong><span>${esc(NAF[(r.activite_principale || "").slice(0, 2)] || "Activité non précisée")}${lieu(r, ville)}${r.nombre_etablissements_ouverts > 1 ? `, ${r.nombre_etablissements_ouverts} établissements` : ""}${{ GE: ", grande entreprise", ETI: ", taille intermédiaire" }[r.categorie_entreprise] || ""}</span></button></li>`).join("")}</ul>`;
       $("#resultats").querySelectorAll("[data-i]").forEach(b => b.onclick = () => { $("#resultats").innerHTML = ""; ouvrir(liste[b.dataset.i]); });
     } catch (e) {
       if (moi === jeton) $("#resultats").innerHTML = `<p class="msg erreur">${messageErreur(e)}</p>`;
@@ -102,8 +151,9 @@
   async function ouvrir(ent) {
     const moi = ++jeton;
     history.replaceState(null, "", "#siren=" + ent.siren);
-    Object.assign(etat, { ent, comptes: null, act: undefined, demo: false, panne: false, liasses: undefined });
+    Object.assign(etat, { ent, comptes: null, act: undefined, groupe: null, demo: false, panne: false, liasses: undefined });
     rendre();
+    groupeCote(ent.siren).catch(() => null).then(g => { if (moi === jeton) { etat.groupe = g; rendreGroupe(); } });
     activite(ent.siren).catch(() => null).then(a => { if (moi === jeton) { etat.act = a; rendreActivite(); rendreVentes(); } });
     let lignes = [];
     try {
@@ -152,8 +202,23 @@
     z.innerHTML = `<ul>${l.map(([u, n, d]) => `<li><a href="${esc(u)}" target="_blank" rel="noopener">${n}</a> <small>${d}</small></li>`).join("")}</ul>`;
   }
 
+  function rendreGroupe() {
+    const z = $("#groupe"), g = etat.groupe; if (!z) return;
+    if (!g) { z.innerHTML = ""; return; }
+    const ans = Object.keys(g.ex).map(Number).sort((a, b) => b - a), x = a => g.ex[a].n, dev = g.ex[ans[0]].devise;
+    const m = v => v === undefined ? ND : dev === "EUR" ? F.eur(v * 1e6) : F.eur(v * 1e6).replace("€", " " + dev);
+    const mes = ["ebe", "roc", "roa", "rop"].find(k => ans.every(a => x(a)[k] !== undefined)), nom = { ebe: "EBE", roc: "Résultat opérationnel courant", roa: "Résultat avant amortissements", rop: "Résultat opérationnel" };
+    const evol = a => { const { n, p } = g.ex[a]; return p && p.ca > 0 ? F.pct((n.ca / p.ca - 1) * 100, true) : ND; };
+    const lignes = [["Chiffre d'affaires", a => m(x(a).ca)], ["Évolution des ventes <small>périmètre retraité par le groupe</small>", evol], mes && [nom[mes], a => m(x(a)[mes])], ["Résultat net", a => m(x(a).rn)]].filter(Boolean);
+    if ($("#vide")) $("#vide").textContent = "Société seule : pas de chiffres exploitables";
+    z.innerHTML = `<section><h3>Comptes du groupe, publiés pour la Bourse</h3><p>Cette société publie des comptes pour les marchés financiers. Voici ceux de <b>tout le groupe</b>, filiales comprises, lus dans ses rapports annuels.</p>
+      <div class="defile"><table class="listing"><thead><tr><th scope="col">Exercice clos le</th>${ans.map(a => `<th scope="col">${g.ex[a].fin.split("-").reverse().join("/")}</th>`).join("")}</tr></thead><tbody>${lignes.map(([n, f]) => `<tr><th scope="row">${n}</th>${ans.map(a => `<td>${f(a)}</td>`).join("")}</tr>`).join("")}</tbody></table></div>
+      <p class="doux"><a href="https://filings.xbrl.org/filing/${esc(g.ex[ans[0]].src.split("/").slice(1, 6).join("-"))}" target="_blank" rel="noopener">Voir le dernier rapport disponible</a>${g.duel ? ` · <a href="cotees.html#a=${esc(g.id)}">Comparer ce groupe à un concurrent</a>` : ""}</p>
+      <p class="doux">Les chiffres qui suivent viennent d'une autre base, celle des comptes déposés au greffe. Ils peuvent différer, car les périmètres et les définitions ne sont pas les mêmes.</p></section>`;
+  }
+
   function rendreActivite() {
-    rendreSources();
+    rendreSources(); rendreGroupe();
     const z = $("#activite"); if (!z) return;
     const a = etat.act;
     if (a === undefined) { z.innerHTML = '<p class="doux">Recherche de la description…</p>'; return; }
@@ -311,11 +376,11 @@
     const faits = [ent.siege?.libelle_commune, EFFECTIFS[ent.tranche_effectif_salarie] && EFFECTIFS[ent.tranche_effectif_salarie] + (["GE", "ETI"].includes(ent.categorie_entreprise) ? " dans cette société seule" : ""), ent.date_creation && "créée en " + ent.date_creation.slice(0, 4), "SIREN " + ent.siren].filter(Boolean);
     const tete = `${etat.demo ? '<p class="bandeau">Entreprise fictive : ces chiffres sont inventés pour montrer le fonctionnement du site.</p>' : ""}
       <h2>${esc(ent.nom_complet)}</h2><p class="doux">${faits.map(esc).join(", ")}</p>
-      <section><h3>Ce qu'elle fait et ce qu'elle vend</h3><div id="activite"></div><h4>Quelles ventes réalise-t-elle ?</h4><div id="ventes"></div></section>`;
+      <section><h3>Ce qu'elle fait et ce qu'elle vend</h3><div id="activite"></div><h4>Quelles ventes réalise-t-elle ?</h4><div id="ventes"></div></section><div id="groupe"></div>`;
     if (!comptes) { z.innerHTML = tete + '<p class="msg">Lecture des comptes…</p>'; rendreActivite(); rendreVentes(); return; }
     const ls = comptes[etat.jeu], n = ls[etat.i], n1 = ls[etat.i - 1];
     if (!n || !ls.some(l => l.ca !== null)) {
-      z.innerHTML = tete + `<section><h3>Pas de chiffres exploitables</h3><p>${etat.panne ? "La base des comptes ne répond pas pour le moment. Rechargez la page dans quelques minutes."
+      z.innerHTML = tete + `<section><h3 id="vide">Pas de chiffres exploitables</h3><p>${etat.panne ? "La base des comptes ne répond pas pour le moment. Rechargez la page dans quelques minutes."
         : ls.some(l => l.confidentiel) ? "Cette société a déposé ses comptes en demandant la confidentialité de son compte de résultat."
         : "Aucun compte public trouvé pour cette société. Si elle fait partie d'un groupe, essayez la maison mère ou une autre filiale."}</p></section>${SOURCES}`;
       rendreActivite(); rendreVentes(); return;
@@ -352,7 +417,7 @@
   function demo() {
     ++jeton; $("#resultats").innerHTML = ""; if (!window.APERCU) history.replaceState(null, "", "#exemple");
     const L = (a, ca, mb, ebe, ebit, rn, cl, fo, st, bfr, au, en, li, re) => ({ date_cloture_exercice: a + "-12-31", type_bilan: "C", confidentiality: "Public", chiffre_d_affaires: ca * 1e6, marge_brute: mb * 1e6, ebe: ebe * 1e6, ebit: ebit * 1e6, resultat_net: rn * 1e6, credit_clients_jours: cl, credit_fournisseurs_jours: fo, rotation_des_stocks_jours: st, poids_bfr_exploitation_sur_ca_jours: bfr, caf_sur_ca: (rn + ebe - ebit) / ca * 100, autonomie_financiere: au, taux_d_endettement: en, ratio_de_liquidite: li, capacite_de_remboursement: re });
-    Object.assign(etat, { demo: true, panne: false, liasses: [{ date: "2024-12-31", type: "C", liasse: { FA: 5.2e6, FB: 0, FC: 5.2e6, FD: 27.8e6, FE: 7.6e6, FF: 35.4e6, FG: 2.5e6, FH: 0, FI: 2.5e6, FJ: 35.5e6, FK: 7.6e6, FL: 43.1e6 } }], ent: { nom_complet: "Les Vélos du Vexin (exemple)", siren: "000 000 000", activite_principale: "30.92Z", siege: { libelle_commune: "Ville fictive" }, tranche_effectif_salarie: "22", date_creation: "2009-01-01" },
+    Object.assign(etat, { demo: true, groupe: null, panne: false, liasses: [{ date: "2024-12-31", type: "C", liasse: { FA: 5.2e6, FB: 0, FC: 5.2e6, FD: 27.8e6, FE: 7.6e6, FF: 35.4e6, FG: 2.5e6, FH: 0, FI: 2.5e6, FJ: 35.5e6, FK: 7.6e6, FL: 43.1e6 } }], ent: { nom_complet: "Les Vélos du Vexin (exemple)", siren: "000 000 000", activite_principale: "30.92Z", siege: { libelle_commune: "Ville fictive" }, tranche_effectif_salarie: "22", date_creation: "2009-01-01" },
       act: { texte: "Cette entreprise imaginaire fabrique des vélos de ville et des vélos à assistance électrique, vendus à des magasins spécialisés.", produits: ["vélos de ville", "vélos électriques", "pièces détachées"] } });
     installer(KPI.preparerComptes([L(2021, 31.2, 13.1, 3.4, 2.5, 1.7, 48, 55, 62, 51, 38, 61, 172, 1.8), L(2022, 36.8, 15.1, 4.2, 3.1, 2.1, 50, 56, 66, 55, 39, 64, 168, 1.9), L(2023, 39.5, 16, 4.4, 3.1, 2, 52, 57, 74, 62, 39, 72, 159, 2.3), L(2024, 43.1, 16.8, 4.1, 2.6, 1.5, 58, 59, 83, 74, 37, 88, 146, 3.1)]));
   }
