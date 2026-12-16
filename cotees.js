@@ -33,6 +33,16 @@
     return { total, effets, detail: effets.length > 2, croissance: (n.ca / n1.ca - 1) * 100, dTaux: n[m] / n.ca * 100 - n1[m] / n1.ca * 100 };
   }
 
+  /* Cascade : du résultat N-1 au résultat N. Chaque marche part de là où la précédente s'arrête. */
+  function cascade(d, depart) {
+    let c = depart;
+    const l = [{ nom: "debut", de: 0, a: depart, total: true }];
+    for (const e of d.effets) { l.push({ nom: e.nom, de: c, a: c + e.v, v: e.v }); c += e.v; }
+    l.push({ nom: "fin", de: 0, a: depart + d.total, total: true });
+    const pts = l.flatMap(x => [x.de, x.a]);
+    return { etapes: l, min: Math.min(0, ...pts), max: Math.max(0, ...pts) };
+  }
+
   /* Moteur principal : le poste qui explique le plus la variation, dans le même sens qu'elle. */
   function moteur(d) {
     const m = d.effets.filter(e => Math.sign(e.v) === Math.sign(d.total)).sort((a, b) => Math.abs(b.v) - Math.abs(a.v));
@@ -150,7 +160,7 @@
   /* Fiche du rapport sur filings.xbrl.org. Le dossier du fichier JSON, lui, ne s'ouvre pas dans un navigateur. */
   const lienRapport = src => "https://filings.xbrl.org/filing/" + src.split("/").slice(1, 6).join("-");
 
-  const api = { niveau, annees, paire, mesure, duels, POSTES, FONCTION, NATURE, ratios, decomposer, moteur, divergence, spearman, lien, mediane, effort, cloture, ecartMois, lienRapport, change, enEuros };
+  const api = { cascade, niveau, annees, paire, mesure, duels, POSTES, FONCTION, NATURE, ratios, decomposer, moteur, divergence, spearman, lien, mediane, effort, cloture, ecartMois, lienRapport, change, enEuros };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.COTEES = api;
 })(this);

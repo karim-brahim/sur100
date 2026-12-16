@@ -84,6 +84,15 @@
     const nom = k => k === "ventes" ? "Ventes" : k === "autres" ? "Autres produits et charges" : C.POSTES[k];
     return `<ul class="effets">${l.map(x => `<li><b>${nom(x.cle)}</b><div class="axeh">${ba(x.a, "", A.nom)}${ba(x.b, "bb", B.nom)}</div></li>`).join("")}</ul>`;
   }
+  function cascades(A, B, a, b, da, db, m) {
+    const une = (c, x, d, cls) => {
+      const k = C.cascade(d, x.p[m]), dev = x.n.devise, amp = k.max - k.min || 1, px = v => (v - k.min) / amp * 100;
+      return `<div class="${cls}"><p class="qui">${esc(c.nom)}</p><ol class="cascade">${k.etapes.map((e, i) => {
+        const nom = e.total ? `${MES[m].n} ${i ? etat.an : etat.an - 1}` : e.nom, g = Math.min(px(e.de), px(e.a)), w = Math.abs(px(e.a) - px(e.de));
+        return `<li class="${e.total ? "tot" : e.v >= 0 ? "plus" : "moins"}"><span>${esc(nom)}</span><b>${e.total ? (Math.abs(e.a) >= 1e5 ? nf(e.a / 1000) + " Md" + (SYM(dev).length > 1 ? " " : "") + SYM(dev) : arg(e.a, dev)) : arg(e.v, dev, true)}</b><div class="piste" style="--z:${px(0).toFixed(2)}%"><i style="left:${g.toFixed(2)}%;width:${w.toFixed(2)}%"></i></div></li>`; }).join("")}</ol></div>`;
+    };
+    return `<section><h3>En un coup d'œil : de ${etat.an - 1} à ${etat.an}</h3><p>Chaque barre part de là où la précédente s'arrête. Vert : le poste ajoute du résultat. Rouge : il en retire. Chaque groupe a sa propre échelle.</p><div class="deux">${une(A, a, da, "A")}${une(B, b, db, "B")}</div></section>`;
+  }
   function courbes(A, B, m) {
     const s = [A, B].map(c => C.annees(c).filter(x => x[m] !== undefined && x[m] !== null).map(x => ({ an: x.an, v: x[m] / x.ca * 100 })));
     if (s.some(x => x.length < 2)) return "";
@@ -168,7 +177,7 @@
     const mois = C.ecartMois(A, B, etat.an);
     if (mois >= 1) notes.push(`<b>Exercices décalés de ${mois} mois</b> (${jour(C.cloture(A, etat.an))} et ${jour(C.cloture(B, etat.an))})${mois > 4 ? " : les deux groupes n'ont pas connu la même conjoncture, la comparaison est fragile." : "."}`);
     z.innerHTML = `<section><h2>${titre}</h2><div class="deux">${fiche(A, a, da, m, "A")}${fiche(B, b, db, m, "B")}</div>${notes.map(n => `<p class="doux">${n}</p>`).join("")}</section>
-      <section><h3>Baisse des coûts ou hausse des ventes ?</h3><p>Effet de chaque poste sur ${le}, pour 100 de ventes de l'année précédente. À droite, le poste améliore le résultat. À gauche, il le dégrade.${comp ? ` <b>Ce qui sépare le plus les deux groupes : ${nomK(comp.cle)}</b> (${sg(comp.a)} contre ${sg(comp.b)}).` : ""}</p>
+      ${cascades(A, B, a, b, da, db, m)}<section><h3>Baisse des coûts ou hausse des ventes ?</h3><p>Effet de chaque poste sur ${le}, pour 100 de ventes de l'année précédente. À droite, le poste améliore le résultat. À gauche, il le dégrade.${comp ? ` <b>Ce qui sépare le plus les deux groupes : ${nomK(comp.cle)}</b> (${sg(comp.a)} contre ${sg(comp.b)}).` : ""}</p>
       <p class="legende"><span class="cleA">${esc(A.nom)}</span><span class="cleB">${esc(B.nom)}</span></p>${barres(div, A, B)}</section>
       ${structure(A, B, a, b, m)}${courbes(A, B, m)}${effortDeux(A, B, a, b, m)}${pistes(da, db, A, B)}
       <section class="sources"><h3>Sources</h3><ul>${[A, B].map(c => { const e = c.ex[etat.an] || c.ex[etat.an + 1]; return `<li><a href="${esc(C.lienRapport(e.src))}" target="_blank" rel="noopener">Rapport annuel ${de(c.nom)}</a> <small>exercice clos le ${e.fin.split("-").reverse().join("/")}, format ESEF</small></li>`; }).join("")}</ul>
