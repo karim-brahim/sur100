@@ -33,3 +33,9 @@ test("duel : celui qui perd est mis en premier", () => {
   const l = [soc("monte", { 2024: { devise: "EUR", n: { ...n, ebe: 150, cogs: 550 }, p: n } }), soc("baisse", { 2024: { devise: "EUR", n: { ...n, ebe: 60, cogs: 640 }, p: n } })];
   const d = C.duels(l, 2024); a.equal(d.length, 1); a.equal(d[0].a.nom, "baisse");
 });
+
+test("duel écarté si le montant baisse alors que la marge monte", () => {
+  const p = { ca: 1000, ebe: 100, cogs: 600, sga: 100 }, e = n => ({ 2024: { devise: "EUR", n, p } });
+  const l = [soc("ambigu", e({ ca: 900, ebe: 95, cogs: 530, sga: 90 })), soc("monte", e({ ca: 1000, ebe: 150, cogs: 550, sga: 100 }))];
+  a.equal(C.duels(l, 2024).length, 0);
+});
