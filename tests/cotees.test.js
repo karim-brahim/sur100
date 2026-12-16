@@ -86,3 +86,9 @@ test("accueil : comptes de groupe des sociétés françaises cotées", () => {
   a.ok(Object.keys(G).length > 200); a.equal(s.n.ca, 41081); pres(s.n.ca / s.p.ca, 1.086, 0.001); // Sanofi à périmètre retraité
   for (const g of Object.values(G)) for (const e of Object.values(g.ex)) a.ok(e.n.ca > 0 && e.src && e.fin);
 });
+
+test("cascade : les marches s'enchaînent et finissent sur le résultat de l'année", () => {
+  const p = x(2023), n = x(2024, { ca: 1200, ebe: -50, cogs: 800, rd: 150, sga: 350 }), k = C.cascade(C.decomposer(p, n), p.ebe), e = k.etapes;
+  for (let i = 2; i < e.length - 1; i++) a.equal(e[i].de, e[i - 1].a);
+  a.ok(Math.abs(e.at(-2).a - n.ebe) < 1e-9); a.ok(Math.abs(e.at(-1).a - n.ebe) < 1e-9); a.ok(k.min <= -50);
+});
