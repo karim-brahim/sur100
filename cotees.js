@@ -132,7 +132,10 @@
     return out.sort((x, y) => flou(x) - flou(y) || brut(x) - brut(y) || y.score - x.score);
   }
 
-  const api = { niveau, annees, paire, mesure, duels, POSTES, FONCTION, NATURE, ratios, decomposer, moteur, divergence, spearman, lien, mediane, effort, cloture, ecartMois };
+  /* Fiche du rapport sur filings.xbrl.org. Le dossier du fichier JSON, lui, ne s'ouvre pas dans un navigateur. */
+  const lienRapport = src => "https://filings.xbrl.org/filing/" + src.split("/").slice(1, 6).join("-");
+
+  const api = { niveau, annees, paire, mesure, duels, POSTES, FONCTION, NATURE, ratios, decomposer, moteur, divergence, spearman, lien, mediane, effort, cloture, ecartMois, lienRapport };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.COTEES = api;
 })(this);

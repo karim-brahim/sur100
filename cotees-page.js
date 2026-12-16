@@ -163,7 +163,8 @@
       <section><h3>Baisse des coûts ou hausse des ventes ?</h3><p>Effet de chaque poste sur ${le}, pour 100 € de ventes de l'année précédente. À droite, le poste améliore le résultat. À gauche, il le dégrade.${comp ? ` <b>Ce qui sépare le plus les deux groupes : ${nomK(comp.cle)}</b> (${sg(comp.a)} € contre ${sg(comp.b)} €).` : ""}</p>
       <p class="legende"><span class="cleA">${esc(A.nom)}</span><span class="cleB">${esc(B.nom)}</span></p>${barres(div, A, B)}</section>
       ${structure(A, B, a, b, m)}${courbes(A, B, m)}${effortDeux(A, B, a, b, m)}${pistes(da, db, A, B)}
-      <section class="sources"><h3>Sources</h3><ul>${[A, B].map(c => { const e = c.ex[etat.an] || c.ex[etat.an + 1]; return `<li><a href="https://filings.xbrl.org${esc(e.src.replace(/[^/]+$/, ""))}" target="_blank" rel="noopener">Rapport annuel ${de(c.nom)}</a> <small>exercice clos le ${e.fin.split("-").reverse().join("/")}, format ESEF</small></li>`; }).join("")}</ul>
+      <section class="sources"><h3>Sources</h3><ul>${[A, B].map(c => { const e = c.ex[etat.an] || c.ex[etat.an + 1]; return `<li><a href="${esc(C.lienRapport(e.src))}" target="_blank" rel="noopener">Rapport annuel ${de(c.nom)}</a> <small>exercice clos le ${e.fin.split("-").reverse().join("/")}, format ESEF</small></li>`; }).join("")}</ul>
+      <p class="doux">Le lien ouvre la fiche du rapport. Cliquez ensuite sur « view » : le document est lourd et peut mettre du temps à s'afficher.</p>
       <p class="doux">${MES[m].def} Le montant peut différer de l'indicateur publié par le groupe. Un exercice clos entre janvier et mai est rattaché à l'année précédente. Les coûts par fonction contiennent une part d'amortissements, neutralisée dans « autres ».</p></section>`;
     actif(A, B, m);
   }
