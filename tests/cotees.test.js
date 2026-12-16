@@ -76,3 +76,13 @@ test("lien vers la fiche du rapport, pour tous les exercices", () => {
   a.equal(C.lienRapport(g("Renault").ex[2025].src), "https://filings.xbrl.org/filing/969500F7JLTX36OUI695-2025-12-31-ESEF-FR-0");
   for (const c of D) for (const e of Object.values(c.ex)) a.match(C.lienRapport(e.src), /\/filing\/[A-Z0-9]{20}-\d{4}-\d\d-\d\d-ESEF-[A-Z]{2}-\d+$/);
 });
+test("conversion en euros : taux moyens annuels de la BCE", () => {
+  a.equal(Math.round(C.enEuros(7932, "GBP", 2025)), 9258); a.equal(C.enEuros(100, "EUR", 2025), 100); a.equal(C.enEuros(1, "XXX", 2025), null);
+  a.equal(C.change("GBP", 2026).an, 2025);
+  for (const c of D) for (const e of Object.values(c.ex)) a.ok(C.change(e.devise, 2024), e.devise);
+});
+test("accueil : comptes de groupe des sociétés françaises cotées", () => {
+  const G = require("../donnees/groupes.json").groupes, s = G["549300E9PC51EN656011"].ex[2024];
+  a.ok(Object.keys(G).length > 200); a.equal(s.n.ca, 41081); pres(s.n.ca / s.p.ca, 1.086, 0.001); // Sanofi à périmètre retraité
+  for (const g of Object.values(G)) for (const e of Object.values(g.ex)) a.ok(e.n.ca > 0 && e.src && e.fin);
+});
