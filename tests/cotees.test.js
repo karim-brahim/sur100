@@ -72,3 +72,7 @@ test("lien statistique refusé s'il tient à un seul groupe", () => {
   a.equal(C.lien([1, 2, 3, 4, 5, 6, 7, 8], [1, 2, 3, 4, 5, 6, 7, 8]).solide, true);
   a.equal(C.lien([1, 2, 3, 4, 5, 6], [2, 1, 4, 3, 5, 6]).solide, false);
 });
+test("lien vers la fiche du rapport, pour tous les exercices", () => {
+  a.equal(C.lienRapport(g("Renault").ex[2025].src), "https://filings.xbrl.org/filing/969500F7JLTX36OUI695-2025-12-31-ESEF-FR-0");
+  for (const c of D) for (const e of Object.values(c.ex)) a.match(C.lienRapport(e.src), /\/filing\/[A-Z0-9]{20}-\d{4}-\d\d-\d\d-ESEF-[A-Z]{2}-\d+$/);
+});
