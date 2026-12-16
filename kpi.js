@@ -14,7 +14,8 @@
   function nettoyerLigne(r) {
     const c = r.confidentiality;
     // Compte de résultat confidentiel : la source écrit 0, ce qui n'est pas un vrai zéro.
-    const publicOk = !c || /^public$/i.test(String(c).trim());
+    // « Publication simplifiée » : les montants sont publics, seule la présentation est abrégée.
+    const publicOk = !c || /^(public$|publication simplifi)/i.test(String(c).trim());
     const m = k => (publicOk ? num(r[k]) : null);
     const ca = m("chiffre_d_affaires");
     if (ca !== null && Math.abs(ca) > PLAFOND_CA) return null;
@@ -111,6 +112,12 @@
     return { total: n.ebe - n1.ebe, activite: (n.ca - n1.ca) * t0, taux: (t1 - t0) * n.ca };
   }
 
+  /* La source calcule le délai sur les ventes TTC et 360 jours. TVA supposée à 20 % : ordre de grandeur. */
+  const TVA = 1.2, JOURS = 360;
+  const tresoClients = (jours, ca) => jours * ca * TVA / JOURS;
+  /* Autofinancement négatif : le ratio dette ÷ autofinancement devient négatif et ne veut plus rien dire. */
+  const nonRemboursable = l => l.remboursement !== null && l.remboursement < 0;
+
   /* Constats automatiques. ton : "bien" | "attention" | "info" */
   function constats(n, n1, f) {
     const out = [];
@@ -125,17 +132,19 @@
         if (g > 0 && d < -0.5) out.push({ ton: "attention", texte: `Les ventes progressent de ${f.pct(g)} mais le taux d'EBE perd ${f.pts(Math.abs(d))} : les charges augmentent plus vite que l'activité.` });
         else if (g < 0 && d > 0.5) out.push({ ton: "bien", texte: `Les ventes reculent de ${f.pct(Math.abs(g))}, mais le taux d'EBE gagne ${f.pts(d)} : les charges ont été ajustées.` });
         else if (d > 0.5) out.push({ ton: "bien", texte: `Le taux d'EBE gagne ${f.pts(d)} avec des ventes en variation de ${f.pct(g, true)}.` });
+        else if (d < -0.5 && g > -0.5) out.push({ ton: "attention", texte: `Le taux d'EBE perd ${f.pts(Math.abs(d))} alors que les ventes sont stables : les charges ont augmenté.` });
         else if (d < -0.5) out.push({ ton: "attention", texte: `Ventes en recul de ${f.pct(Math.abs(g))} et taux d'EBE en baisse de ${f.pts(Math.abs(d))} : les charges n'ont pas suivi la baisse d'activité.` });
         else out.push({ ton: "info", texte: `Ventes en variation de ${f.pct(g, true)}, taux d'EBE stable.` });
       }
       if (n.clients !== null && n1.clients !== null && Math.abs(n.clients - n1.clients) >= 3) {
-        const d = n.clients - n1.clients, cash = Math.abs(d) * n.ca / 365;
-        out.push({ ton: d > 0 ? "attention" : "bien", texte: `Les clients paient ${f.jours(Math.abs(d))} ${d > 0 ? "plus tard" : "plus tôt"} : environ ${f.eur(cash)} de trésorerie ${d > 0 ? "immobilisée" : "libérée"}.` });
+        const d = n.clients - n1.clients, cash = tresoClients(Math.abs(d), n.ca);
+        out.push({ ton: d > 0 ? "attention" : "bien", texte: `Le délai clients calculé en fin d'exercice ${d > 0 ? "s'allonge" : "se réduit"} de ${f.jours(Math.abs(d))} : environ ${f.eur(cash)} de trésorerie ${d > 0 ? "immobilisée" : "libérée"} (TVA supposée à 20 %). Une grosse facture de fin d'année peut suffire à l'expliquer.` });
       }
     }
     if (n.ebe !== null && n.ebe < 0) out.push({ ton: "attention", texte: "L'EBE est négatif : l'exploitation consomme de la trésorerie avant même les investissements et la dette." });
     if (n.autonomie !== null && n.autonomie < 20) out.push({ ton: "attention", texte: `Les capitaux propres ne financent que ${f.pct(n.autonomie)} du bilan (repère usuel : 20 % minimum).` });
     if (n.liquidite !== null && n.liquidite > 0 && n.liquidite < 100) out.push({ ton: "attention", texte: `Le ratio de liquidité est de ${f.pct(n.liquidite)} : les dettes à court terme dépassent les actifs à court terme.` });
+    if (nonRemboursable(n)) out.push({ ton: "attention", texte: "L'autofinancement est négatif : l'activité ne dégage pas de quoi rembourser la dette." });
     if (n.remboursement !== null && n.remboursement > 4) out.push({ ton: "attention", texte: `Il faudrait ${f.dec(n.remboursement)} années d'autofinancement pour rembourser la dette (repère bancaire usuel : 3 à 4 ans).` });
     return out;
   }
@@ -162,7 +171,7 @@
     else if ([dC, dS, dB].every(v => v === null)) axe("Trésorerie d'exploitation", "info", "Pas d'exercice comparable pour juger l'évolution.");
     else axe("Trésorerie d'exploitation", "bien", "Pas de dérive marquée des délais sur un an.");
 
-    const fragile = [n.autonomie !== null && n.autonomie < 20 && "capitaux propres faibles", n.remboursement !== null && n.remboursement > 4 && "dette longue à rembourser", n.liquidite !== null && n.liquidite < 100 && "liquidité tendue"].filter(Boolean);
+    const fragile = [n.autonomie !== null && n.autonomie < 20 && "capitaux propres faibles", n.remboursement !== null && n.remboursement > 4 && "dette longue à rembourser", nonRemboursable(n) && "autofinancement négatif", n.liquidite !== null && n.liquidite < 100 && "liquidité tendue"].filter(Boolean);
     if ([n.autonomie, n.remboursement, n.liquidite].every(v => v === null)) axe("Solidité financière", "info", "Données de bilan non disponibles.");
     else if (fragile.length) axe("Solidité financière", "attention", fragile.join(", ").replace(/^./, c => c.toUpperCase()) + ".");
     else axe("Solidité financière", "bien", "Aucun des repères usuels disponibles n'est franchi.");
@@ -170,9 +179,9 @@
     const act = (titre, faire, enjeu) => actions.push({ titre, faire, enjeu });
     if (n.ebe !== null && n.ebe < 0) act("Rétablir l'exploitation", "Établir le seuil de rentabilité, puis passer en revue les charges fixes et les activités déficitaires.", `Il manque ${f.eur(-n.ebe)} pour ramener l'EBE à l'équilibre.`);
     else if (dE !== null && dE < -0.5) act("Expliquer la baisse du taux d'EBE", "Décomposer l'écart entre prix de vente, mix produits, achats et masse salariale, puis suivre ces postes chaque mois.", `Revenir au taux précédent rapporterait ${f.eur(-dE / 100 * n.ca)} par an, à ventes égales.`);
-    if (dC >= 3) act("Réduire le délai clients", "Analyser la balance âgée, relancer les plus gros retards et revoir les conditions de paiement.", `Revenir au délai précédent libérerait environ ${f.eur(dC * n.ca / 365)}.`);
+    if (dC >= 3) act("Réduire le délai clients", "Analyser la balance âgée, relancer les plus gros retards et revoir les conditions de paiement.", `Revenir au délai précédent libérerait environ ${f.eur(tresoClients(dC, n.ca))} (TVA supposée à 20 %).`);
     if (dS >= 5) act("Réduire les stocks", "Repérer les références à rotation lente, puis ajuster les prévisions et les quantités commandées.", `La durée de stockage a augmenté de ${f.jours(dS)} en un an.`);
-    if (dB >= 5 && !(dC >= 3) && !(dS >= 5)) act("Comprendre la hausse du BFR", "Isoler la part des clients, des stocks et des fournisseurs.", `${f.jours(dB)} de plus représentent environ ${f.eur(dB * n.ca / 365)} à financer.`);
+    if (dB >= 5 && !(dC >= 3) && !(dS >= 5)) act("Comprendre la hausse du BFR", "Isoler la part des clients, des stocks et des fournisseurs.", `${f.jours(dB)} de plus représentent environ ${f.eur(dB * n.ca / JOURS)} à financer.`);
     if (fragile.length) act("Sécuriser le financement", "Bâtir un plan de trésorerie sur 12 mois et vérifier l'échéancier de la dette avant tout nouvel investissement.", `Points relevés : ${fragile.join(", ")}.`);
     const connus = axes.filter(a => a.ton !== "info").length;
     if (!actions.length && connus < 3) act("Compléter les données avant de conclure", "Récupérer dans le rapport annuel l'EBITDA, le BFR et la dette des deux derniers exercices, ou analyser une filiale dont les comptes sont plus détaillés.", `Axes à compléter : ${axes.filter(a => a.ton === "info").map(a => a.nom.toLowerCase()).join(", ")}.`);
@@ -180,7 +189,7 @@
 
     const deb = serie.slice(0, i + 1).find(l => l.ca !== null && l.ca > 0);
     const ans = deb ? (Date.parse(n.date) - Date.parse(deb.date)) / (365.25 * 86400000) : 0;
-    const tendance = ans >= 1.9 ? `Depuis ${deb.date.slice(0, 4)}, les ventes évoluent en moyenne de ${f.pct((Math.pow(n.ca / deb.ca, 1 / ans) - 1) * 100, true)} par an.` : "";
+    const tendance = ans >= 1.9 ? `Depuis ${deb.date.slice(0, 4)}, les ventes évoluent en moyenne de ${f.pct((Math.pow(n.ca / deb.ca, 1 / ans) - 1) * 100, true)} par an, rachats et cessions compris.` : "";
     const pb = axes.filter(a => a.ton === "attention").map(a => a.nom.toLowerCase());
     const titre = pb.length ? `À travailler en priorité : ${pb.join(", ").replace(/, ([^,]*)$/, " et $1")}.`
       : !connus ? "Données insuffisantes pour conclure." : connus === 3 ? "Pas de signal d'alerte sur les trois axes." : "Pas de signal d'alerte, mais une partie des données manque.";
@@ -214,7 +223,7 @@
     return null;
   }
 
-  const api = { ventes, dernieresVentes, conclusion, nettoyerLigne, preparerComptes, depuisResume, comparable, ecartEbe, constats, moisEntre };
+  const api = { tresoClients, nonRemboursable, ventes, dernieresVentes, conclusion, nettoyerLigne, preparerComptes, depuisResume, comparable, ecartEbe, constats, moisEntre };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.KPI = api;
 })(this);

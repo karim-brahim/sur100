@@ -8,10 +8,14 @@
   const arg = (v, dev, signe) => { const s = signe && v > 0 ? "+" : "", x = Math.abs(v), u = DEV[dev] || dev, sp = u.length > 1 ? " " : ""; return s + (x >= 1000 ? nf(v / 1000, x >= 1e5 ? 0 : 2) + " Md" : nf(v, x >= 100 ? 0 : 1) + " M") + sp + u; };
   const de = n => (/^[aeiouyéèêhœ]/i.test(n) && !/^(h(eineken|&m)|us|uc|uni)/i.test(n) ? "d'" : "de ") + esc(n);
   const pct = v => v === null ? "n.d." : nf(v) + " %";
-  const MES = { ebe: { n: "EBE", d: "EBE", le: "l'EBE" }, rop: { n: "Résultat opérationnel", d: "résultat opérationnel", le: "le résultat opérationnel" } };
+  const MES = { ebe: { n: "EBE", d: "EBE", le: "l'EBE", def: "EBE : résultat opérationnel courant + amortissements courants, ou EBITDA courant publié par le groupe. Il exclut les éléments exceptionnels." },
+    roc: { n: "Résultat opérationnel courant", d: "résultat opérationnel courant", le: "le résultat opérationnel courant", def: "Résultat opérationnel courant : après amortissements, avant éléments exceptionnels. L'EBE n'est pas calculable de façon fiable pour les deux groupes." },
+    roa: { n: "Résultat avant amortissements", d: "résultat avant amortissements", le: "le résultat avant amortissements", def: "Résultat avant amortissements : résultat opérationnel + amortissements et dépréciations. Ce n'est pas un EBE : il contient les restructurations, cessions et litiges." },
+    rop: { n: "Résultat opérationnel", d: "résultat opérationnel", le: "le résultat opérationnel", def: "Résultat opérationnel : après amortissements, dépréciations et éléments exceptionnels." } };
+  const jour = f => f.split("-").reverse().join("/");
 
   const REPERES = {
-    "Pharmacie": "Un médicament demande souvent plus de dix ans de R&D. La dépense pèse aujourd'hui sur l'EBE, les ventes arrivent bien plus tard. À surveiller : les lancements et les brevets qui expirent.",
+    "Pharmacie": "Un médicament demande souvent plus de dix ans de R&D. La dépense pèse aujourd'hui sur le résultat, les ventes arrivent bien plus tard. À surveiller : les lancements et les brevets qui expirent.",
     "Équipements médicaux": "La R&D nourrit le renouvellement des gammes. Son effet se voit plus vite qu'en pharmacie.",
     "Constructeurs automobiles": "Électrique, batteries et logiciels exigent beaucoup de R&D et d'usines avant les premières ventes. Une partie de la R&D est mise à l'actif : elle n'apparaît pas tout de suite en charge.",
     "Équipementiers automobiles": "La R&D est engagée plusieurs années avant la production du véhicule. Si les volumes du constructeur déçoivent, elle reste à la charge de l'équipementier.",
@@ -64,11 +68,11 @@
     const { moteur, frein } = C.moteur(d), hausse = d.total >= 0, dev = x.n.devise, p = x.p[m], n = x.n[m];
     const var_ = p > 0 && n > 0 ? ` (${sg((n / p - 1) * 100)} %)` : "";
     const couts = d.effets.filter(e => e.avant !== undefined).reduce((s, e) => s + e.v, 0);
-    return `<div class="${cls}"><p class="qui">${esc(c.nom)}</p><p class="gros">${arg(n, dev)}<small>${MES[m].n}, contre ${arg(p, dev)} un an plus tôt${var_}</small></p>
-      <p><b>${hausse ? "Ce qui le fait monter" : "Ce qui le fait baisser"} :</b> ${cause(moteur, d, dev) || "pas de poste dominant"}.</p>
+    return `<div class="${cls}"><p class="qui">${esc(c.nom)}</p><p class="gros">${arg(n, dev)}<small>${MES[m].n}, contre ${arg(p, dev)} un an plus tôt${var_}. Exercice clos le ${jour(C.cloture(c, x.n.an))}.</small></p>
+      <p><b>${hausse ? "Principal facteur de hausse" : "Principal facteur de baisse"} :</b> ${cause(moteur, d, dev) || "pas de poste dominant"}.</p>
       ${frein ? `<p><b>${hausse ? "Ce qui le freine" : "Ce qui limite la baisse"} :</b> ${cause(frein, d, dev)}.</p>` : ""}
       <p class="doux">Au total : ventes ${arg(d.effets[0].v, dev, true)}${d.detail ? `, coûts détaillés ${arg(couts, dev, true)}, autres ${arg(d.effets.at(-1).v, dev, true)}` : ", ensemble des coûts " + arg(d.effets.at(-1).v, dev, true)}.</p>
-      ${d.effets.at(-1) === moteur && d.detail ? `<p class="doux">Le poste « autres » regroupe souvent des éléments exceptionnels : restructuration, cession, litige, dépréciation. Le rapport annuel en donne la cause.</p>` : ""}</div>`;
+      ${d.effets.at(-1) === moteur && d.detail ? `<p class="doux"><b>Cause non identifiée ici :</b> l'essentiel de la variation vient de lignes que la base ne détaille pas. Seul le rapport annuel permet de conclure.</p>` : ""}</div>`;
   }
 
   /* ---------- graphiques ---------- */
@@ -91,22 +95,24 @@
       ${an.map(a => `<g data-t="${a} : ${s.map((l, i) => { const p = l.find(q => q.an === a); return p ? esc([A, B][i].nom) + " " + nf(p.v) + " €" : ""; }).filter(Boolean).join(", ")}"><rect x="${X(a) - (W - g - d) / an.length / 2}" y="0" width="${(W - g - d) / an.length}" height="${H}" fill="transparent"/></g>`).join("")}</svg></div><p class="info">Touchez une année pour lire les valeurs. Chaque point vient du rapport de l'année : une cession ou une acquisition peut créer une marche.</p></section>`;
   }
   function nuage(A, B, m) {
-    const pts = duSecteur(etat.secteur).map(c => ({ c, e: C.effort(C.annees(c), effortCle, m) })).filter(x => x.e);
-    const nomE = effortCle === "rd" ? "R&D" : "investissement", nomI = issue === "croissance" ? "Croissance annuelle des ventes" : `Variation du taux de ${MES[m].d}`;
+    const mS = m === "rop" ? "rop" : "roa"; // mesure disponible pour tout le secteur
+    const pts = duSecteur(etat.secteur).map(c => ({ c, e: C.effort(c, effortCle, mS) })).filter(x => x.e && x.e[issue] !== null);
+    const nomE = effortCle === "rd" ? "R&D" : "investissement", nomI = issue === "croissance" ? "Croissance annuelle des ventes" : `Variation du taux de ${MES[mS].d}`;
     const tete = `<div class="bascule" role="group" aria-label="Effort étudié"><button type="button" data-e="rd" aria-pressed="${effortCle === "rd"}">R&amp;D</button><button type="button" data-e="capex" aria-pressed="${effortCle === "capex"}">Investissement</button></div>
       <div class="bascule" role="group" aria-label="Résultat observé"><button type="button" data-r="croissance" aria-pressed="${issue === "croissance"}">Croissance des ventes</button><button type="button" data-r="dTaux" aria-pressed="${issue === "dTaux"}">Rentabilité</button></div>`;
     if (pts.length < 4) return `<h3>L'effort paie-t-il dans ce secteur ?</h3>${tete}<p>Moins de quatre groupes du secteur publient ce chiffre sur assez d'années : pas de comparaison possible.</p>`;
-    const xs = pts.map(p => p.e.effort), ys = pts.map(p => p.e[issue]), r = C.spearman(xs, ys), W = Math.max(300, Math.min(920, $("main").clientWidth - 40)), H = 320, g = 50, d = 20, h = 16, b = 44;
+    const xs = pts.map(p => p.e.effort), ys = pts.map(p => p.e[issue]), { r, solide } = C.lien(xs, ys), W = Math.max(300, Math.min(920, $("main").clientWidth - 40)), H = 320, g = 50, d = 20, h = 16, b = 44;
     const x1 = Math.max(...xs) * 1.12, y0 = Math.min(0, ...ys), y1 = Math.max(0, ...ys), mar = (y1 - y0) * .1 || 1, X = v => g + v / x1 * (W - g - d), Y = v => h + (y1 + mar - v) / (y1 - y0 + 2 * mar) * (H - h - b);
     const pasDe = (e, n) => [.5, 1, 2, 5, 10, 20, 50].find(p => e / p <= n) || 100, px = pasDe(x1, 5), py = pasDe(y1 - y0, 5), tx = [], ty = []; for (let t = 0; t <= x1; t += px) tx.push(t); for (let t = Math.ceil((y0 - mar) / py) * py; t <= y1 + mar; t += py) ty.push(t);
-    const n = pts.length, seuil = 1.96 / Math.sqrt(n - 1), lien = Math.abs(r) < seuil ? `<b>Pas de lien statistique net</b> entre ${nomE} et ${issue === "croissance" ? "croissance" : "évolution de la rentabilité"} sur ces ${n} groupes.` : `<b>Lien ${r > 0 ? "positif" : "négatif"}</b> : les groupes qui consacrent plus à ${effortCle === "rd" ? "la R&D" : "l'investissement"} ont ${r > 0 ? "une meilleure" : "une moins bonne"} ${issue === "croissance" ? "croissance" : "évolution de leur rentabilité"}, sur ces ${n} groupes.`;
-    return `<h3>L'effort paie-t-il dans ce secteur ?</h3>${tete}<p>${lien} <small>Corrélation de rang : ${nf(r, 2)}. Une corrélation ne prouve pas une cause.</small></p>
+    const n = pts.length, quoi = issue === "croissance" ? "la croissance" : "l'évolution de la rentabilité", lien = solide ? `<b>Les deux varient ${r > 0 ? "dans le même sens" : "en sens contraire"}</b> sur ces ${n} groupes : ${nomE} et ${quoi}. Le lien résiste au retrait de n'importe quel groupe.` : `<b>Pas de lien solide</b> entre ${nomE} et ${quoi} sur ces ${n} groupes.`;
+    return `<h3>L'effort paie-t-il dans ce secteur ?</h3>${tete}<p>${lien} <small>Corrélation de rang : ${nf(r, 2)}. Une corrélation ne prouve pas une cause, et l'échantillon est petit. Croissance mesurée à périmètre de chaque rapport, après la dernière variation de plus de 30 %.</small></p>
       <p class="legende"><span class="cleA">${esc(A.nom)}</span><span class="cleB">${esc(B.nom)}</span><span>Gris : autres groupes du secteur</span></p>
       <div class="graph"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${nomI} selon l'effort de ${nomE}"><g>${tx.map(t => `<text class="mil" x="${X(t)}" y="${H - 24}">${nf(t)} %</text>`).join("")}${ty.map(t => `<line class="grille" x1="${g}" x2="${W - d}" y1="${Y(t)}" y2="${Y(t)}"/><text class="fin" x="${g - 6}" y="${Y(t) + 4}">${sg(t)}</text>`).join("")}<text class="fin" x="${W - d}" y="${H - 5}">${effortCle === "rd" ? "R&amp;D" : "Investissement"} en % des ventes, moyenne</text></g>
       ${pts.sort((p, q) => [A.id, B.id].includes(p.c.id) - [A.id, B.id].includes(q.c.id)).map(p => { const s = p.c.id === A.id ? "pa" : p.c.id === B.id ? "pb" : "pz", droite = X(p.e.effort) > W * .72; return `<g data-t="${esc(p.c.nom)} (${p.e.de}-${p.e.a}) : effort ${pct(p.e.effort)}, ${nomI.toLowerCase()} ${sg(p.e[issue])} ${issue === "croissance" ? "%" : "points"}"><circle cx="${X(p.e.effort)}" cy="${Y(p.e[issue])}" r="16" fill="transparent" stroke="none"/><circle class="${s}" cx="${X(p.e.effort)}" cy="${Y(p.e[issue])}" r="${s === "pz" ? 5 : 7}"/>${s === "pz" ? "" : `<text class="nom${droite ? " fin" : ""}" x="${X(p.e.effort) + (droite ? -11 : 11)}" y="${Y(p.e[issue]) + (s === "pa" ? -6 : 15)}">${esc(p.c.nom)}</text>`}</g>`; }).join("")}</svg></div><p class="info">${nomI}${issue === "croissance" ? ", en %" : ", en points"}. Touchez un point pour l'identifier.</p>`;
   }
-  function tableSecteur(A, B, m) {
-    const l = duSecteur(etat.secteur).map(c => { const a = C.annees(c).filter(x => x[m] !== undefined), f = a.at(-1); return f && { c, f, e: C.effort(a, "ca", m), r: C.ratios(f) }; }).filter(Boolean).sort((x, y) => y.f[m] / y.f.ca - x.f[m] / x.f.ca);
+  function tableSecteur(A, B, m0) {
+    const m = m0 === "rop" ? "rop" : "roa";
+    const l = duSecteur(etat.secteur).map(c => { const a = C.annees(c).filter(x => x[m] !== undefined), f = a.at(-1); return f && { c, f, e: C.effort(c, "ca", m), r: C.ratios(f) }; }).filter(Boolean).sort((x, y) => y.f[m] / y.f.ca - x.f[m] / x.f.ca);
     const med = k => C.mediane(l.map(x => k(x)));
     const cel = (v, u = " %") => `<td>${v === null || v === undefined ? "n.d." : nf(v) + u}</td>`;
     const T = x => x.f[m] / x.f.ca * 100;
@@ -125,9 +131,10 @@
   }
   function effortDeux(A, B, a, b, m) {
     const ra = C.ratios(a.n), rb = C.ratios(b.n), ph = [];
-    if (ra.rd !== null && rb.rd !== null) { const d = ra.rd - rb.rd, [h, l] = d >= 0 ? [A, B] : [B, A]; ph.push(Math.abs(d) < 0.5 ? `Les deux groupes consacrent une part proche de leurs ventes à la R&D (${pct(ra.rd)} et ${pct(rb.rd)}).` : `${esc(h.nom)} consacre ${pct(Math.max(ra.rd, rb.rd))} de ses ventes à la R&D, contre ${pct(Math.min(ra.rd, rb.rd))} pour ${esc(l.nom)}. À elle seule, cette différence retire ${nf(Math.abs(d))} € de résultat pour 100 € de ventes à ${esc(h.nom)}.`); }
+    if (ra.rd !== null && rb.rd !== null) { const d = ra.rd - rb.rd, [h, l] = d >= 0 ? [A, B] : [B, A]; ph.push(Math.abs(d) < 0.5 ? `Les deux groupes consacrent une part proche de leurs ventes à la R&D (${pct(ra.rd)} et ${pct(rb.rd)}).` : `${esc(h.nom)} consacre ${pct(Math.max(ra.rd, rb.rd))} de ses ventes à la R&D, contre ${pct(Math.min(ra.rd, rb.rd))} pour ${esc(l.nom)}. Soit ${nf(Math.abs(d))} € de charges de plus pour 100 € de ventes. À comparer avec prudence : une partie de la R&D peut être inscrite à l'actif au lieu de passer en charge.`); }
     else if (ra.rd !== null || rb.rd !== null) ph.push(`${esc(ra.rd !== null ? A.nom : B.nom)} consacre ${pct(ra.rd ?? rb.rd)} de ses ventes à la R&D. ${esc(ra.rd !== null ? B.nom : A.nom)} ne publie pas ce montant.`);
-    for (const [c, r, x] of [[A, ra, a], [B, rb, b]]) if (r.capex !== null) ph.push(`${esc(c.nom)} investit ${pct(r.capex)} de ses ventes${r.capexDa === null ? "" : r.capexDa > 1.15 ? `, soit ${nf(r.capexDa)} fois ses amortissements et dépréciations : il agrandit ou modernise son outil` : r.capexDa < 0.85 ? `, soit ${nf(r.capexDa)} fois ses amortissements et dépréciations : il investit moins que la perte de valeur comptable de ses actifs` : ", à peu près la perte de valeur comptable de ses actifs"}.`);
+    for (const [c, r, x] of [[A, ra, a], [B, rb, b]]) if (r.capex !== null) ph.push(`${esc(c.nom)} investit ${pct(r.capex)} de ses ventes${r.capexDa === null ? "" : `, soit ${nf(r.capexDa)} fois ses amortissements courants`}.`);
+    if (ph.some(p => p.includes("amortissements courants"))) ph.push("Repère : autour de 1, l'investissement compense l'usure comptable. Une seule année ne suffit pas pour conclure, et les rachats d'entreprises n'y figurent pas.");
     return `<section id="effort"><h3>R&amp;D et investissement</h3>${ph.map(p => `<p>${p}</p>`).join("")}${REPERES[etat.secteur] ? `<p class="doux"><b>Dans ce secteur :</b> ${REPERES[etat.secteur]}</p>` : ""}<div id="nuage" style="margin-top:2rem">${nuage(A, B, m)}</div>${tableSecteur(A, B, m)}</section>`;
   }
   function pistes(da, db, A, B) {
@@ -143,17 +150,21 @@
     const le = MES[m].le, titre = sa !== sb ? `En ${etat.an}, ${le} ${de((sa ? B : A).nom)} baisse et celui ${de((sa ? A : B).nom)} monte` : `En ${etat.an}, ${le} ${sa ? "monte" : "baisse"} chez ${esc(A.nom)} et chez ${esc(B.nom)}`;
     const div = C.divergence(da, db, a.p, b.p), comp = div.filter(x => x.a !== null && x.b !== null).sort((x, y) => Math.abs(y.ecart) - Math.abs(x.ecart))[0], nomK = k => k === "ventes" ? "les ventes" : k === "autres" ? "les autres produits et charges" : `le poste « ${C.POSTES[k]} »`;
     const notes = [];
-    if (m === "rop") notes.push("L'un des deux groupes ne publie pas ses amortissements dans un format lisible : la comparaison porte sur le résultat opérationnel, après amortissements.");
-    if (a.n.rec || b.n.rec) notes.push(`Le résultat opérationnel ${de(a.n.rec ? A.nom : B.nom)} est reconstitué à partir du résultat net, de l'impôt et des charges financières.`);
-    if (!a.meme || !b.meme) notes.push(`Pour ${esc(!a.meme ? A.nom : B.nom)}, les deux années viennent de rapports différents : un changement de périmètre peut fausser l'écart.`);
+    notes.push(MES[m].def);
+    if (m === "roa" || m === "rop") for (const [c, x] of [[A, a], [B, b]]) if (x.n.roc !== undefined && x.p.roc !== undefined && Math.abs(x.n.roc - x.n.rop) > 0.01 * x.n.ca) notes.push(`<b>Hors éléments exceptionnels</b>, le résultat opérationnel courant ${de(c.nom)} est de ${arg(x.n.roc, x.n.devise)}, contre ${arg(x.p.roc, x.p.devise)} un an plus tôt.`);
+    for (const [c, x] of [[A, a], [B, b]]) {
+      if ((m === "roa" || m === "rop") && x.n.rec) notes.push(`Le résultat opérationnel ${de(c.nom)} est reconstitué à partir du résultat net, de l'impôt et des charges financières.`);
+      if (!x.meme) notes.push(`Pour ${esc(c.nom)}, les deux années viennent de rapports différents : un changement de périmètre peut fausser l'écart.`);
+    }
     if ([da, db].some(d => Math.abs(d.croissance) > 30)) notes.push("Une variation des ventes de plus de 30 % signale souvent une acquisition, une cession ou une scission.");
-    const fin = c => c.ex[etat.an]?.fin || c.ex[etat.an + 1]?.p && ""; if (fin(A) && fin(B) && fin(A).slice(5, 7) !== fin(B).slice(5, 7)) notes.push(`Les exercices ne se terminent pas le même mois (${fin(A).split("-").reverse().join("/")} et ${fin(B).split("-").reverse().join("/")}).`);
+    const mois = C.ecartMois(A, B, etat.an);
+    if (mois >= 1) notes.push(`<b>Exercices décalés de ${mois} mois</b> (${jour(C.cloture(A, etat.an))} et ${jour(C.cloture(B, etat.an))})${mois > 4 ? " : les deux groupes n'ont pas connu la même conjoncture, la comparaison est fragile." : "."}`);
     z.innerHTML = `<section><h2>${titre}</h2><div class="deux">${fiche(A, a, da, m, "A")}${fiche(B, b, db, m, "B")}</div>${notes.map(n => `<p class="doux">${n}</p>`).join("")}</section>
       <section><h3>Baisse des coûts ou hausse des ventes ?</h3><p>Effet de chaque poste sur ${le}, pour 100 € de ventes de l'année précédente. À droite, le poste améliore le résultat. À gauche, il le dégrade.${comp ? ` <b>Ce qui sépare le plus les deux groupes : ${nomK(comp.cle)}</b> (${sg(comp.a)} € contre ${sg(comp.b)} €).` : ""}</p>
       <p class="legende"><span class="cleA">${esc(A.nom)}</span><span class="cleB">${esc(B.nom)}</span></p>${barres(div, A, B)}</section>
       ${structure(A, B, a, b, m)}${courbes(A, B, m)}${effortDeux(A, B, a, b, m)}${pistes(da, db, A, B)}
       <section class="sources"><h3>Sources</h3><ul>${[A, B].map(c => { const e = c.ex[etat.an] || c.ex[etat.an + 1]; return `<li><a href="https://filings.xbrl.org${esc(e.src.replace(/[^/]+$/, ""))}" target="_blank" rel="noopener">Rapport annuel ${de(c.nom)}</a> <small>exercice clos le ${e.fin.split("-").reverse().join("/")}, format ESEF</small></li>`; }).join("")}</ul>
-      <p class="doux">EBE calculé ici : résultat opérationnel + amortissements et dépréciations. Il peut différer de l'EBITDA publié par le groupe. Les coûts par fonction contiennent une part d'amortissements, neutralisée dans « autres ».</p></section>`;
+      <p class="doux">${MES[m].def} Le montant peut différer de l'indicateur publié par le groupe. Un exercice clos entre janvier et mai est rattaché à l'année précédente. Les coûts par fonction contiennent une part d'amortissements, neutralisée dans « autres ».</p></section>`;
     actif(A, B, m);
   }
   function actif(A, B, m) {
@@ -168,8 +179,8 @@
   for (const k of ["a", "b"]) $("#" + k).onchange = e => { etat[k] = e.target.value; tout(); };
   $("#an").onchange = e => { etat.an = +e.target.value; tout(); };
   $("#choix").onsubmit = e => e.preventDefault();
-  fetch("donnees/cotees.json?v=3").then(r => { if (!r.ok) throw new Error(r.status); return r.json(); }).then(d => {
-    D = d; D.societes = D.societes.filter(c => C.annees(c).some(x => x.ebe !== undefined || x.rop !== undefined));
+  fetch("donnees/cotees.json?v=4").then(r => { if (!r.ok) throw new Error(r.status); return r.json(); }).then(d => {
+    D = d; D.societes = D.societes.filter(c => C.annees(c).some(x => ["ebe", "roc", "roa", "rop"].some(m => x[m] !== undefined)));
     $("#maj").textContent = `${D.societes.length} groupes, données du ${d.maj.split("-").reverse().join("/")}.`;
     const h = new URLSearchParams(location.hash.slice(1)), A = soc(h.get("a")), B = soc(h.get("b"));
     if (A && B && A.secteur === B.secteur && A !== B) Object.assign(etat, { secteur: A.secteur, a: A.id, b: B.id, an: +h.get("an") });

@@ -16,7 +16,7 @@
     return {
       txEbe: part(x.ebe, x.ca), txRop: part(x.rop, x.ca), rd: part(x.rd, x.ca), capex: part(x.capex, x.ca),
       cogs: part(x.cogs, x.ca), sga: part(x.sga, x.ca), perso: part(x.perso, x.ca), achats: part(x.achats, x.ca), ext: part(x.ext, x.ca),
-      capexDa: ok(x.capex, x.da) && x.da > 0 ? x.capex / x.da : null,
+      capexDa: ok(x.capex, x.dac) && x.dac > 0 ? x.capex / x.dac : null,
     };
   }
 
@@ -58,13 +58,29 @@
   }
   const mediane = v => { const s = v.filter(x => x !== null && x !== undefined).sort((a, b) => a - b), m = s.length >> 1; return s.length ? (s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2) : null; };
 
-  /* Effort moyen (R&D ou investissement, en % des ventes) face à la suite : croissance annuelle et variation du taux d'EBE. */
-  function effort(annees, cle, m = "ebe") {
-    const l = annees.filter(x => ok(x.ca, x[m]) && x.ca > 0);
-    if (l.length < 3) return null;
-    const d = l[0], f = l[l.length - 1], ans = f.an - d.an, e = l.map(x => part(x[cle], x.ca)).filter(x => x !== null);
-    if (ans < 2 || e.length < 2 || d.devise !== f.devise) return null;
-    return { effort: e.reduce((s, x) => s + x, 0) / e.length, croissance: ((f.ca / d.ca) ** (1 / ans) - 1) * 100, dTaux: f[m] / f.ca * 100 - d[m] / d.ca * 100, taux: f[m] / f.ca * 100, de: d.an, a: f.an };
+  /* Effort moyen (R&D ou investissement, en % des ventes) face à la suite : croissance annuelle et variation du taux.
+     Chaque maillon compare N et N-1 du MÊME rapport. Une variation des ventes de plus de 30 % signale en général une
+     fusion, une scission ou le choc de 2020 : on ne garde que les années qui suivent. */
+  function effort(c, cle, m = "roa") {
+    let l = [];
+    for (const an of Object.keys(c.ex).map(Number).sort((a, b) => a - b)) {
+      const { n, p } = c.ex[an];
+      if (l.length && an !== l[l.length - 1].an + 1) l = [];
+      if (!p || !(n.ca > 0) || !(p.ca > 0) || Math.abs(n.ca / p.ca - 1) > 0.3) { l = []; continue; }
+      l.push({ an, g: n.ca / p.ca, d: ok(n[m], p[m]) ? n[m] / n.ca * 100 - p[m] / p.ca * 100 : null, e: part(n[cle], n.ca) });
+    }
+    const e = l.map(x => x.e).filter(x => x !== null);
+    if (l.length < 2 || e.length < 2) return null;
+    return { effort: e.reduce((s, x) => s + x, 0) / e.length, croissance: (l.reduce((s, x) => s * x.g, 1) ** (1 / l.length) - 1) * 100,
+      dTaux: l.every(x => x.d !== null) ? l.reduce((s, x) => s + x.d, 0) : null, de: l[0].an - 1, a: l[l.length - 1].an };
+  }
+
+  /* Un lien n'est retenu que s'il dépasse le seuil de 5 % ET survit au retrait de n'importe quel groupe. */
+  function lien(x, y) {
+    const r = spearman(x, y), seuil = n => 1.96 / Math.sqrt(n - 1);
+    if (r === null) return { r: 0, solide: false };
+    const sans = x.map((_, i) => spearman(x.filter((_, j) => j !== i), y.filter((_, j) => j !== i)));
+    return { r, solide: Math.abs(r) >= seuil(x.length) && sans.every(s => s !== null && s * r > 0 && Math.abs(s) >= seuil(x.length - 1)) };
   }
 
   /* Un exercice est lu dans son propre rapport, sinon dans celui de l'année suivante (colonne N-1). */
@@ -85,7 +101,14 @@
     const n = niveau(c, an), p = niveau(c, an - 1);
     return n && p && n.devise === p.devise ? { n, p, meme: false } : null;
   }
-  const mesure = (...paires) => ["ebe", "rop"].find(m => paires.every(x => x && ok(x.n[m], x.p[m]) && x.p.ca > 0)) || null;
+  /* Du plus propre au plus brut : EBE courant, résultat opérationnel courant, puis résultats avec éléments exceptionnels. */
+  const mesure = (...paires) => ["ebe", "roc", "roa", "rop"].find(m => paires.every(x => x && ok(x.n[m], x.p[m]) && x.p.ca > 0)) || null;
+
+  const cloture = (c, an) => c.ex[an] ? c.ex[an].fin : c.ex[an + 1] ? (+c.ex[an + 1].fin.slice(0, 4) - 1) + c.ex[an + 1].fin.slice(4) : null;
+  function ecartMois(A, B, an) {
+    const a = cloture(A, an), b = cloture(B, an);
+    return a && b ? Math.round(Math.abs(Date.parse(a) - Date.parse(b)) / (30.4375 * 86400000)) : 0;
+  }
 
   const TAUX = { EUR: 1, USD: 0.9, GBP: 1.17, DKK: 0.134, SEK: 0.09, NOK: 0.086 }; // ordre de grandeur, sert seulement à comparer les tailles
   const taille = (x, dev) => x.ca * (TAUX[dev] || 1);
@@ -94,7 +117,7 @@
     const out = [];
     for (let i = 0; i < societes.length; i++) for (let j = i + 1; j < societes.length; j++) {
       const A = societes[i], B = societes[j];
-      if (A.secteur !== B.secteur) continue;
+      if (A.secteur !== B.secteur || ecartMois(A, B, an) > 4) continue;
       const a = paire(A, an), b = paire(B, an), m = mesure(a, b);
       if (!m) continue;
       const r = taille(a.n, a.n.devise) / taille(b.n, b.n.devise);
@@ -104,10 +127,12 @@
       const [perd, gagne] = da.total < 0 ? [A, B] : [B, A];
       out.push({ a: perd, b: gagne, m, score: Math.abs(da.dTaux - db.dTaux) * Math.sqrt(Math.min(taille(a.n, a.n.devise), taille(b.n, b.n.devise)) / 1000), da: da.total < 0 ? da : db, db: da.total < 0 ? db : da });
     }
-    return out.sort((x, y) => y.score - x.score);
+    // D'abord les duels que les comptes expliquent, et les mesures sans éléments exceptionnels.
+    const flou = x => [x.da, x.db].filter(d => moteur(d).moteur?.cle === "autres").length, brut = x => +(x.m === "roa" || x.m === "rop");
+    return out.sort((x, y) => flou(x) - flou(y) || brut(x) - brut(y) || y.score - x.score);
   }
 
-  const api = { niveau, annees, paire, mesure, duels, POSTES, FONCTION, NATURE, ratios, decomposer, moteur, divergence, spearman, mediane, effort };
+  const api = { niveau, annees, paire, mesure, duels, POSTES, FONCTION, NATURE, ratios, decomposer, moteur, divergence, spearman, lien, mediane, effort, cloture, ecartMois };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.COTEES = api;
 })(this);

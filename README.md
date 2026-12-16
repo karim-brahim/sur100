@@ -8,17 +8,18 @@ Projet de Karim Brahim.
 
 - **Sur 100 € de ventes** : ce qui reste à chaque niveau, de la marge brute au résultat net.
 - **Analyse d'écart sur l'EBE** : effet activité = (CA N − CA N‑1) × taux d'EBE N‑1 ; effet taux = (taux N − taux N‑1) × CA N. La somme est égale à l'écart total.
-- **Constats automatiques** : effet ciseaux, dérive du délai clients et trésorerie immobilisée (jours × CA ÷ 365), seuils d'alerte usuels.
+- **Constats automatiques** : effet ciseaux, dérive du délai clients et trésorerie immobilisée (jours × CA TTC ÷ 360, comme dans la source, TVA supposée à 20 %), seuils d'alerte usuels. Un autofinancement négatif est toujours signalé.
 - **Explications** : chaque KPI indique son calcul, sa lecture et un levier d'action.
 - **Conclusion** : trois axes (rentabilité, trésorerie d'exploitation, solidité), puis des suites à donner classées et chiffrées.
 
 ## Concurrents cotés
 
-La page `cotees.html` compare deux groupes cotés du même secteur : pourquoi l'EBE de l'un baisse quand celui de l'autre monte.
+La page `cotees.html` compare deux groupes cotés du même secteur : pourquoi le résultat de l'un baisse quand celui de l'autre monte.
 
-- **Décomposition** : variation de l'EBE = effet ventes (à rentabilité constante) + effet de chaque poste de coût (variation de son poids dans les ventes) + autres. La somme est toujours exacte.
-- **R&D et investissement** : effort en % des ventes, comparé à la croissance et à la rentabilité des groupes du secteur (corrélation de rang de Spearman, avec un seuil de signification).
-- **Duels** : le site repère seul les paires du même secteur dont le résultat évolue en sens contraire.
+- **Mesure comparée** : la plus propre que les deux groupes publient. Dans l'ordre : EBE (résultat opérationnel courant + amortissements courants, ou EBITDA courant publié), résultat opérationnel courant, résultat avant amortissements (éléments exceptionnels compris), résultat opérationnel. La page dit toujours laquelle est utilisée.
+- **Décomposition** : variation du résultat = effet ventes (à rentabilité constante) + effet de chaque poste de coût (variation de son poids dans les ventes) + autres. La somme est toujours exacte.
+- **R&D et investissement** : effort en % des ventes, comparé à la croissance et à la rentabilité des groupes du secteur (corrélation de rang de Spearman). Un lien n'est annoncé que s'il dépasse le seuil de 5 % et résiste au retrait de n'importe quel groupe. La croissance est mesurée rapport par rapport, après la dernière variation de plus de 30 % (fusion, scission, 2020).
+- **Duels** : le site repère seul les paires du même secteur dont le résultat évolue en sens contraire, avec au plus 4 mois entre les clôtures. Un exercice clos de janvier à mai est rattaché à l'année précédente.
 
 ### Chaîne de données
 
@@ -28,7 +29,7 @@ La page `cotees.html` compare deux groupes cotés du même secteur : pourquoi l'
 
 Pour mettre à jour : onglet Actions, « Collecte des comptes des sociétés cotées », Run workflow, puis `python3 collecte/construire.py brut.json.gz donnees/cotees.json`.
 
-Limites : les groupes allemands et irlandais sont absents de la source ; l'EBE est recalculé (résultat opérationnel + amortissements et dépréciations) et peut différer de l'EBITDA publié ; les secteurs sont classés à la main.
+Limites : les groupes allemands et irlandais sont absents de la source ; l'EBE est recalculé et peut différer de l'EBITDA publié ; les secteurs sont classés à la main. `construire.py` écarte les amortissements incomplets, les erreurs d'échelle (Essity 2021 à 2023) et les EBE où courant et exceptionnel ne sont pas séparables : le site affiche alors « n.d. » ou une autre mesure.
 
 ## Données
 

@@ -81,9 +81,11 @@
     try {
       const d = await json(API + "?" + new URLSearchParams({ q, per_page: 20, page: 1 }));
       if (moi !== jeton) return;
-      const rang = { GE: 0, ETI: 1, PME: 2 }, nq = q.toLowerCase();
-      const exact = r => [r.nom_raison_sociale, r.nom_complet, r.sigle].some(x => x && x.toLowerCase() === nq) ? 0 : 1;
-      const liste = (d.results || []).filter(r => r.etat_administratif !== "C")
+      const plat = x => String(x || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
+      const rang = { GE: 0, ETI: 1, PME: 2 }, nq = plat(q);
+      // Nom exact, puis nom qui contient la recherche, puis le reste (marques, dirigeants, homonymes).
+      const exact = r => { const n = [r.nom_raison_sociale, r.nom_complet, r.sigle].map(plat); return n.includes(nq) ? 0 : n.some(x => (" " + x).includes(" " + nq)) ? 1 : 2; };
+      const liste = (d.results || []).filter(r => r.etat_administratif !== "C" && (r.nom_complet || r.nom_raison_sociale))
         .map((r, i) => ({ r, i }))
         .sort((a, b) => exact(a.r) - exact(b.r) || (rang[a.r.categorie_entreprise] ?? 3) - (rang[b.r.categorie_entreprise] ?? 3) || a.i - b.i)
         .slice(0, 8).map(x => x.r);
@@ -201,13 +203,13 @@
     txEbe: n => [`${F.eur(n.ebe)} ÷ ${F.eur(n.ca)} = ${F.pct(n.txEbe)}`, "Il dépend beaucoup du secteur : faible dans la distribution, plus élevé dans la pharmacie ou le logiciel. Comparez avec un concurrent direct.", `Un point de taux d'EBE vaut ici ${F.eur(n.ca / 100)} par an.`],
     caf: n => [`Autofinancement ÷ ventes : sur 100 € vendus, ${F.cent(n.caf)} financent l'avenir.`, "Cet argent sert à investir, à rembourser la dette ou à verser des dividendes.", "L'améliorer passe surtout par l'EBE et le coût de la dette."],
     bfrJours: n => [`(Stocks + créances clients − dettes fournisseurs et autres dettes d'exploitation) ÷ ventes × 360. ${n.bfrJours > 0 ? `Cela représente environ ${F.eur(n.bfrJours * n.ca / 360)}.` : ""}`, n.bfrJours < 0 ? "Il est négatif : l'entreprise encaisse avant de payer, ce qui lui procure de la trésorerie." : "Plus il est élevé, plus il faut de trésorerie pour faire tourner l'activité.", "Encaisser plus tôt, stocker moins, négocier les délais fournisseurs."],
-    clients: n => [`Créances clients rapportées aux ventes. Un jour vaut environ ${F.eur(n.ca / 365)} de trésorerie.`, "En France, le plafond légal entre entreprises est en principe de 60 jours après la facture.", "Balance âgée, relances, acomptes."],
+    clients: n => [`Créances clients en fin d'exercice rapportées aux ventes TTC. Un jour vaut environ ${F.eur(KPI.tresoClients(1, n.ca))} de trésorerie, TVA à 20 % comprise.`, "En France, le plafond légal entre entreprises est en principe de 60 jours après la facture.", "Balance âgée, relances, acomptes."],
     fournisseurs: () => ["Dettes fournisseurs rapportées aux achats.", "Un délai long soulage la trésorerie, mais peut signaler des retards de paiement.", "Comparer au délai clients : payer avant d'être encaissé creuse le BFR."],
-    stocks: () => ["Stock moyen rapporté à l'activité.", "Un stock qui tourne lentement immobilise de l'argent et risque de perdre de la valeur.", "Repérer les références lentes, affiner les prévisions."],
+    stocks: () => ["Stock à la clôture rapporté aux ventes × 360.", "Un stock qui tourne lentement immobilise de l'argent et risque de perdre de la valeur.", "Repérer les références lentes, affiner les prévisions."],
     autonomie: n => [`Sur 100 € de bilan, ${F.cent(n.autonomie)} viennent des actionnaires et des bénéfices conservés.`, "Au-dessus de 20 %, la structure est généralement jugée correcte, selon le secteur.", "Conserver les bénéfices ou augmenter le capital."],
     endettement: n => [`Pour 100 € de capitaux propres, l'entreprise porte ${F.cent(n.endettement)} de dettes financières.`, "Au-delà de 100 %, elle doit plus à ses prêteurs qu'elle ne possède en propre.", "À lire avec la capacité de remboursement."],
     liquidite: n => [`Pour 100 € à payer à court terme, elle dispose de ${F.cent(n.liquidite)} d'actifs à court terme.`, "Sous 100 %, les échéances proches dépassent les ressources proches. C'est courant dans la grande distribution.", "Plan de trésorerie, étalement de la dette."],
-    remboursement: n => [`Dettes financières ÷ autofinancement annuel = ${F.ans(n.remboursement)}.`, "Les banques regardent souvent un repère de 3 à 4 ans.", "Augmenter l'autofinancement avant d'emprunter davantage."],
+    remboursement: n => KPI.nonRemboursable(n) ? ["Dettes financières ÷ autofinancement annuel. Ici l'autofinancement est négatif : le ratio n'a pas de sens.", "L'activité consomme de l'argent : elle ne peut pas rembourser sa dette par elle-même.", "Rétablir l'EBE avant toute nouvelle dette."] : [`Dettes financières ÷ autofinancement annuel = ${F.ans(n.remboursement)}.`, "Les banques regardent souvent un repère de 3 à 4 ans.", "Augmenter l'autofinancement avant d'emprunter davantage."],
   };
   const comprendre = (k, n, nom) => { const [c, l, a] = EXPL[k](n);
     return `<dd class="plus"><details><summary>Comprendre<span class="vh"> : ${nom}</span></summary><p><b>Calcul.</b> ${c}</p><p><b>Lecture.</b> ${l}</p><p><b>Levier.</b> ${a}</p></details></dd>`; };
@@ -243,19 +245,22 @@
   ];
   function variation(n, n1, k, sens, mode) {
     if (!KPI.comparable(n, n1) || n[k] === null || n1[k] === null) return "";
+    if (["remboursement", "endettement"].includes(k) && (n[k] < 0 || n1[k] < 0)) return ""; // ratio négatif : pas de sens
     const d = n[k] - n1[k]; let t;
     if (mode === "rel") {
       if (n1[k] <= 0 || n[k] < 0) t = (d > 0 ? "+" : "") + F.eur(d);
       else t = F.pct(d / n1[k] * 100, true);
     } else t = (d > 0 ? "+" : "") + (mode === "pts" ? nf(d) + " pt" : mode === "j" ? nf(d, 0) + " j" : nf(d) + " an");
-    const s = Math.sign(d) * sens;
+    // Comptes de groupe : une cession ou un rachat change les montants, sans être une bonne ou une mauvaise nouvelle.
+    const s = etat.jeu === "consolides" && mode === "rel" ? 0 : Math.sign(d) * sens;
     return `<span class="var ${s > 0 ? "bon" : s < 0 ? "mauvais" : ""}">${t} sur un an${s > 0 ? ", favorable" : s < 0 ? ", défavorable" : ""}</span>`;
   }
+  const lire = (l, k, fmt) => (k === "remboursement" || k === "endettement") && l[k] < 0 ? "non calculable" : fmt(l[k]);
   function kpis(n, n1) {
     return GROUPES.map(([t, ks]) => {
       const vus = ks.filter(k => n[k[0]] !== null);
       return vus.length ? `<section><h3>${t}</h3><dl class="kpis">${vus.map(([k, nom, fmt, sens, def, mode]) =>
-        `<div><dt>${nom}<small>${def}</small></dt><dd>${fmt(n[k])}${variation(n, n1, k, sens, mode)}</dd>${comprendre(k, n, nom)}</div>`).join("")}</dl></section>` : "";
+        `<div><dt>${nom}<small>${def}</small></dt><dd>${lire(n, k, fmt)}${variation(n, n1, k, sens, mode)}</dd>${comprendre(k, n, nom)}</div>`).join("")}</dl></section>` : "";
     }).join("");
   }
 
@@ -288,7 +293,7 @@
   function tableau(ls) {
     const l8 = ls.slice(-8).reverse(), ks = GROUPES.flatMap(g => g[1]);
     return `<details><summary>Voir tous les exercices en tableau</summary><div class="defile"><table class="listing"><thead><tr><th scope="col">Clôture</th>${l8.map(l => `<th scope="col">${l.date.split("-").reverse().join("/")}</th>`).join("")}</tr></thead>
-      <tbody>${ks.map(([k, nom, fmt]) => `<tr><th scope="row">${nom}</th>${l8.map(l => `<td>${fmt(l[k])}</td>`).join("")}</tr>`).join("")}</tbody></table></div></details>`;
+      <tbody>${ks.map(([k, nom, fmt]) => `<tr><th scope="row">${nom}</th>${l8.map(l => `<td>${lire(l, k, fmt)}</td>`).join("")}</tr>`).join("")}</tbody></table></div></details>`;
   }
 
   function csv() {
@@ -297,7 +302,7 @@
     const c = v => v === null ? "" : String(Math.round(v * 100) / 100).replace(".", ",");
     const t = "﻿" + [["Clôture", ...ks.map(k => `${k[1]} (${unite[k[5]]})`)], ...ls.map(l => [l.date, ...ks.map(k => c(l[k[0]]))])].map(r => r.join(";")).join("\r\n");
     const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([t], { type: "text/csv;charset=utf-8" }));
-    a.download = `comptes_${etat.ent.siren}.csv`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+    a.download = `comptes_${String(etat.ent.siren).replace(/\s/g, "")}.csv`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
   }
 
   const SOURCES = `<section class="sources"><h3>Sources sur cette entreprise</h3><div id="sources"></div></section>`;
@@ -319,11 +324,13 @@
     const avis = [];
     if (n.resume) avis.push("Seuls le chiffre d'affaires et le résultat net sont disponibles pour cette société.");
     else if (etat.jeu === "consolides") {
-      avis.push("Comptes consolidés : ils couvrent le groupe et ses filiales. La base publique y est moins fiable : le BFR, les délais et la dette ne sont donc pas affichés. Choisissez « Société seule » ou une filiale pour les voir. L'EBE peut différer de l'EBITDA publié par le groupe.");
+      avis.push("Comptes consolidés : ils couvrent le groupe et ses filiales. La base publique y est moins fiable : le BFR, les délais et la dette ne sont donc pas affichés. Choisissez « Société seule » ou une filiale pour les voir. L'EBE peut différer de l'EBITDA publié par le groupe. Les évolutions sont brutes : elles comprennent l'effet des cessions et des rachats.");
       const ec = ls.filter(l => l.ecartes?.length).map(l => `${an(l)} (${l.ecartes.join(", ")})`);
       if (ec.length) avis.push(`Valeurs écartées car incohérentes dans la source : ${ec.join(" ; ")}.`);
     }
     else if (ent.categorie_entreprise === "GE" || ent.categorie_entreprise === "ETI") avis.push("Comptes de la société seule. S'il s'agit d'une maison mère, ils ne reflètent pas les ventes de tout le groupe.");
+    const apres = ls.slice(etat.i + 1).filter(l => l.ca === null);
+    if (apres.length) avis.push(`Exercice plus récent sans chiffre d'affaires lisible (${apres.map(l => F.date(l.date)).join(", ")}) : ${apres.some(l => l.confidentiel) ? "compte de résultat confidentiel" : "valeur absente ou incohérente"}. Le site montre le dernier exercice lisible.`);
     if (n.confidentiel) avis.push("Le compte de résultat de cet exercice est confidentiel.");
     const cs = KPI.constats(n, n1, F), g = colonnes(ls, "ca", "Chiffre d'affaires") + colonnes(ls, "ebe", "EBE") + colonnes(ls, "rn", "Résultat net");
     z.innerHTML = tete + `<div class="reglages"><label>Exercice clos le <select id="ex">${ls.map((l, i) => `<option value="${i}" ${i === etat.i ? "selected" : ""}>${F.date(l.date)}</option>`).reverse().join("")}</select></label>
