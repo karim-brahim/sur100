@@ -236,11 +236,21 @@ def retard(r, fin):
     return (dt.date.fromisoformat(r["cloture"]) - dt.date.fromisoformat(fin)).days
 
 
-def main(brut, sortie):
+# Foncières, assureurs et holdings : la balise lue n'est qu'une partie de leurs revenus (honoraires, services).
+PARTIELS = ("ALTAREA", "ALTAREIT", "ICADE", "COFACE", "EURAZEO", "RALLYE", "AYVENS", "INSTITUT NATIONAL", "CIE INDUSTRIELLE")
+# Rapports du groupe déposés sous l'identifiant d'une filiale.
+ALIAS = {"JCDECAUX DEVELOPPEMENT": "JCDECAUX SE"}
+
+
+def lire_societes(brut, garder):
     soc, ecarts = {}, {}
-    for r in json.load(gzip.open(brut, "rt", encoding="utf-8")):
+    lei = {r["nom"]: r["lei"] for r in brut}
+    for r in brut:
+        vrai = ALIAS.get(r["nom"])
+        if vrai in lei:
+            r = {**r, "nom": vrai, "lei": lei[vrai]}
         s = secteur(r["nom"] or "")
-        if not s or not r["monnaie"]:
+        if not r["monnaie"] or not garder(r, s):
             continue
         e = exercices(r)
         # La date de clôture annoncée est parfois fausse (date de publication, année suivante) :
@@ -251,8 +261,6 @@ def main(brut, sortie):
         n = postes(e[fins[0]])
         avant = [x for x in e if 350 <= (dt.date.fromisoformat(fins[0]) - dt.date.fromisoformat(x)).days <= 380]
         p = postes(e[avant[0]]) if avant else None
-        if not n:
-            continue
         c = soc.setdefault(r["lei"], {"id": r["lei"], "nom": joli(r["nom"]), "pays": r["pays"], "secteur": s, "ex": {}})
         an, ecart = exercice(fins[0]), abs(retard(r, fins[0]))
         if an in c["ex"] and ecarts[r["lei"], an] <= ecart:
@@ -267,10 +275,27 @@ def main(brut, sortie):
                 if x:
                     agregats(x)
             verifier_ebe(e)
-    soc = {k: c for k, c in soc.items() if c["ex"]}
+    return {k: c for k, c in soc.items() if c["ex"]}
+
+
+def ecrire(chemin, objet):
+    json.dump(objet, open(chemin, "w", encoding="utf-8"), ensure_ascii=False, separators=(",", ":"))
+
+
+def main(brut, sortie):
+    brut, jour = json.load(gzip.open(brut, "rt", encoding="utf-8")), dt.date.today().isoformat()
+    soc = lire_societes(brut, lambda r, s: s)
     liste = sorted(soc.values(), key=lambda c: (c["secteur"], c["nom"]))
-    json.dump({"maj": dt.date.today().isoformat(), "source": "filings.xbrl.org", "societes": liste}, open(sortie, "w", encoding="utf-8"), ensure_ascii=False, separators=(",", ":"))
+    ecrire(sortie, {"maj": jour, "source": "filings.xbrl.org", "societes": liste})
     print(len(liste), "sociétés,", sum(len(c["ex"]) for c in liste), "exercices")
+    # Page d'accueil : toutes les sociétés françaises cotées, rangées par identifiant LEI, trois derniers exercices.
+    utiles, groupes = ("ca", "ebe", "roc", "roa", "rop", "rn"), {}
+    for k, c in lire_societes(brut, lambda r, s: r["pays"] == "FR" and not (r["nom"] or "").upper().startswith(PARTIELS)).items():
+        court = lambda x: {u: x[u] for u in utiles if u in x}
+        groupes[k] = {"nom": c["nom"], **({"duel": 1} if k in soc else {}), "ex": {an: {"fin": e["fin"], "devise": e["devise"], "n": court(e["n"]), **({"p": court(e["p"])} if "p" in e else {}), "src": e["src"]}
+                      for an, e in sorted(c["ex"].items())[-3:]}}
+    ecrire(re.sub(r"[^/]+$", "groupes.json", sortie), {"maj": jour, "groupes": groupes})
+    print(len(groupes), "sociétés françaises cotées pour la page d'accueil")
 
 
 if __name__ == "__main__":
