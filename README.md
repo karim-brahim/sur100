@@ -16,7 +16,8 @@ Projet de Karim Brahim.
 
 La page `cotees.html` compare deux groupes cotés du même secteur : pourquoi le résultat de l'un baisse quand celui de l'autre monte.
 
-- **Mesure comparée** : la plus propre que les deux groupes publient. Dans l'ordre : EBE (résultat opérationnel courant + amortissements courants, ou EBITDA courant publié), résultat opérationnel courant, résultat avant amortissements (éléments exceptionnels compris), résultat opérationnel. La page dit toujours laquelle est utilisée.
+- **Mesure comparée** : la plus propre que les deux groupes publient. Si les coûts sont publiés par fonction (coût des ventes, R&D, frais commerciaux), ils contiennent déjà les amortissements : le résultat opérationnel courant passe alors devant l'EBE, car il s'explique presque entièrement par les postes publiés. Sinon : EBE, résultat opérationnel courant, résultat avant amortissements, résultat opérationnel. Une carte d'identité affiche toujours tous ces montants.
+- **Fiabilité** : chaque comparaison est notée bonne, moyenne ou fragile selon la part expliquée par les postes publiés, les éléments exceptionnels, les variations de ventes de plus de 15 % et les corrections de l'année précédente de plus de 3 %. La part « non détaillée dans la base » n'est jamais présentée comme une cause.
 - **Décomposition** : variation du résultat = effet ventes (à rentabilité constante) + effet de chaque poste de coût (variation de son poids dans les ventes) + autres. La somme est toujours exacte.
 - **R&D et investissement** : effort en % des ventes, comparé à la croissance et à la rentabilité des groupes du secteur (corrélation de rang de Spearman). Un lien n'est annoncé que s'il dépasse le seuil de 5 % et résiste au retrait de n'importe quel groupe. La croissance est mesurée rapport par rapport, après la dernière variation de plus de 30 % (fusion, scission, 2020).
 - **Duels** : le site repère seul les paires du même secteur dont le résultat évolue en sens contraire, avec au plus 4 mois entre les clôtures. Un exercice clos de janvier à mai est rattaché à l'année précédente.
@@ -77,3 +78,10 @@ Le détail vient des cases de la liasse fiscale (FC marchandises, FF biens produ
 ## Tests
 
 `node --test tests/*.js`
+
+## Garde-fous de la page « Une entreprise »
+
+- **Holding** (NAF 64.2 et 70.1, ou résultat net supérieur aux ventes) : pas de diagnostic d'exploitation.
+- **Rupture de périmètre probable** : ventes en variation de 25 % ou plus, ou au moins deux postes du bilan qui sautent ensemble. Aucune recommandation chiffrée dans ce cas.
+- **Société cotée** : les comptes du groupe viennent uniquement des rapports publiés pour la Bourse. Le greffe ne sert que pour la société seule.
+- **Seuils** : une variation de moins de 1 point (moins si la marge est mince) ou de 3 jours n'est pas jugée. Avec un seul indicateur, l'axe est « non concluant ».

@@ -57,3 +57,5 @@ details{margin-bottom:1.5rem}summary{font-weight:600;color:var(--vert);cursor:po
 footer{border-top:1px solid var(--trait);padding-block:1.5rem 3rem;margin-top:3rem;color:var(--doux);font-size:.9rem}
 .sources{margin-top:2.75rem}.sources ul{padding-left:1.1rem;margin:0}.sources li{margin-bottom:.6rem}.sources small{display:block}
 .haut{flex-wrap:wrap;gap:.3rem 1rem}.haut nav{display:flex;gap:1.1rem}.haut nav a{color:var(--doux)}.haut nav [aria-current]{color:var(--encre);font-weight:650;text-decoration:none}
+.bandeau p{margin:0}.bandeau .suite{font-weight:400;margin-top:.3rem}svg .grad{text-anchor:end;font-size:11px}
+.entreprise main,.entreprise .haut,.entreprise footer{max-width:60rem}.entreprise main p,.entreprise .constats,.entreprise .suites{max-width:46rem}.entreprise .recherche form{max-width:46rem}
