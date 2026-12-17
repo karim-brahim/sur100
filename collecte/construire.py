@@ -220,6 +220,16 @@ def verifier_ebe(e):
         n.pop("ebe"), p.pop("ebe")
 
 
+def verifier_roa(nom, x):
+    """Grosse perte exceptionnelle et dépréciations non isolées (Worldline 2025, écart d'acquisition) : elles n'ont pas été
+    réintégrées, donc « résultat avant amortissements » serait un faux nom."""
+    if None in (x.get("roa"), x.get("roc"), x.get("rop"), x.get("da")) or x["da"] != x.get("dac"):
+        return
+    if x["roc"] - x["rop"] > 0.5 * abs(x["roc"] + x["da"]) and x["roa"] < 0:
+        print("dépréciation non réintégrée, pas de résultat avant amortissements :", nom, x["ca"], x["roa"])
+        x.pop("roa")
+
+
 def agregats(x):
     """ebe : résultat courant + amortissements courants. roa : résultat opérationnel + amortissements et dépréciations."""
     for cle, res, am in (("ebe", "roc", "dac"), ("roa", "rop", "da")):
@@ -275,6 +285,9 @@ def lire_societes(brut, garder):
                 if x:
                     agregats(x)
             verifier_ebe(e)
+            for x in (e["n"], e.get("p")):
+                if x:
+                    verifier_roa(c["nom"], x)
     return {k: c for k, c in soc.items() if c["ex"]}
 
 
