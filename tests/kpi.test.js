@@ -31,13 +31,14 @@ test("0 jour et 0 % de liquidité = non renseigné", () => {
   a.equal(l.clients, null); a.equal(l.stocks, null); a.equal(l.liquidite, null);
 });
 test("conclusion : dérive du délai clients chiffrée", () => {
-  const s = K.preparerComptes([L("2022-12-31", { credit_clients_jours: 50 }), L("2023-12-31", { credit_clients_jours: 60, chiffre_d_affaires: 3650, ebe: 730 })]).societe;
+  const s = K.preparerComptes([L("2022-12-31", { credit_clients_jours: 50, chiffre_d_affaires: 3600, ebe: 720 }), L("2023-12-31", { credit_clients_jours: 60, chiffre_d_affaires: 3650, ebe: 730 })]).societe;
   const c = K.conclusion(s, 1, f), x = c.actions.find(y => /clients/.test(y.titre));
-  a.match(x.enjeu, /122 €/); // 10 jours × 3 650 € × 1,2 ÷ 360 a.equal(c.axes[1].ton, "attention");
+  a.match(x.enjeu, /122 €/); // 10 jours × 3 650 € × 1,2 ÷ 360
+  a.equal(c.axes[1].ton, "attention");
 });
 test("conclusion : données absentes signalées, aucune fausse bonne nouvelle", () => {
   const c = K.conclusion(K.preparerComptes([L("2023-12-31")]).societe, 0, f);
-  a.deepEqual(c.axes.map(x => x.ton), ["info", "info", "info"]); a.match(c.titre, /insuffisantes/); a.match(c.actions[0].titre, /Compléter/);
+  a.deepEqual(c.axes.map(x => x.ton), ["info", "info", "info"]); a.match(c.titre, /Non concluant/); a.match(c.actions[0].titre, /Compléter/);
 });
 
 // Cas réels relevés dans la base (en M€), comptes consolidés.
@@ -82,7 +83,7 @@ test("autofinancement négatif : jamais jugé favorable", () => {
 });
 test("trésorerie clients : ventes TTC et 360 jours, comme la source", () => a.equal(Math.round(K.tresoClients(10, 10e6)), 333333));
 test("BFR converti sur 360 jours", () => {
-  const s = K.preparerComptes([L("2023-12-31", { poids_bfr_exploitation_sur_ca_jours: 30 }), L("2024-12-31", { poids_bfr_exploitation_sur_ca_jours: 40, chiffre_d_affaires: 3600, ebe: 720 })]).societe;
+  const s = K.preparerComptes([L("2023-12-31", { poids_bfr_exploitation_sur_ca_jours: 30, chiffre_d_affaires: 3600, ebe: 720 }), L("2024-12-31", { poids_bfr_exploitation_sur_ca_jours: 40, chiffre_d_affaires: 3600, ebe: 720 })]).societe;
   a.match(K.conclusion(s, 1, f).actions[0].enjeu, /100 €/);
 });
 test("publication simplifiée : comptes publics ; confidentialité partielle : non", () => {
@@ -92,4 +93,41 @@ test("publication simplifiée : comptes publics ; confidentialité partielle : n
 test("ventes stables : on ne parle pas de baisse d'activité", () => {
   const [n1, n] = [L("2023-12-31"), L("2024-12-31", { ebe: 150 })].map(K.nettoyerLigne), t = K.constats(n, n1, f)[0].texte;
   a.match(t, /ventes sont stables/); a.doesNotMatch(t, /recul/);
+});
+
+/* Cas relevés par la revue critique de décembre 2026. */
+const S = l => K.preparerComptes(l).societe;
+test("Valeo Électrification : ventes × 3,4 = rupture de périmètre, aucune recommandation chiffrée", () => {
+  const s = S([L("2023-12-31", { chiffre_d_affaires: 465e6, ebe: 20e6 }), L("2024-12-31", { chiffre_d_affaires: 1570e6, ebe: -173e6, credit_clients_jours: 90 })]), p = K.perimetre(s[1], s[0]);
+  a.ok(p.ventes > 200); a.equal(K.ecartEbe(s[1], s[0]), null);
+  const c = K.conclusion(s, 1, f); a.match(c.actions[0].titre, /périmètre/); a.ok(!c.actions.some(x => /\d €/.test(x.enjeu)));
+});
+test("rupture aussi quand plusieurs postes du bilan sautent à ventes stables ; pas pour un seul", () => {
+  const b = o => L("2024-12-31", { poids_bfr_exploitation_sur_ca_jours: 20, credit_fournisseurs_jours: 60, ratio_de_liquidite: 120, autonomie_financiere: 30, ...o });
+  const [n1, n, seul] = [b({ date_cloture_exercice: "2023-12-31" }), b({ poids_bfr_exploitation_sur_ca_jours: 383, credit_fournisseurs_jours: 174, ratio_de_liquidite: 586, autonomie_financiere: 49.8 }), b({ ratio_de_liquidite: 250 })].map(K.nettoyerLigne);
+  a.equal(K.perimetre(n, n1).bilan.length, 4); a.equal(K.perimetre(seul, n1), null);
+});
+test("holding : reconnue par son code NAF, ou par un résultat net supérieur aux ventes", () => {
+  a.ok(K.estHolding("70.10Z")); a.ok(K.estHolding("64.20Z")); a.ok(!K.estHolding("21.20Z"));
+  a.ok(K.estHolding("21.20Z", K.nettoyerLigne(L("2024-12-31", { chiffre_d_affaires: 100, ebe: -20, resultat_net: 1014 }))));
+  a.ok(!K.estHolding("62.01Z", K.nettoyerLigne(L("2024-12-31"))));
+});
+test("société seule : ventes à zéro ou recopiées écartées, et signalées", () => {
+  const s = S([["2015", 5e8], ["2016", 0], ["2017", 5.2e8], ["2018", 5.2e8], ["2019", 5.5e8]].map(([y, ca]) => L(y + "-12-31", { chiffre_d_affaires: ca, ebe: ca ? 5e7 : 1941 })));
+  a.deepEqual(s.map(l => l.ca), [5e8, null, 5.2e8, null, 5.5e8]); a.equal(s[1].ebe, null); a.match(s[3].ecartes[0], /identique/);
+});
+test("seuils : petite variation ni bonne ni mauvaise, et plus fine quand la marge est mince", () => {
+  a.equal(K.notable(0.8, "pts", 20), false); a.equal(K.notable(0.8, "pts", 5), true); a.equal(K.notable(2, "j"), false); a.equal(K.notable(-4, "j"), true);
+});
+test("une dette qui se rembourse en 34 ans n'est pas favorable, même en baisse", () => { a.ok(K.horsRepere("remboursement", 34.1)); a.ok(!K.horsRepere("remboursement", 2)); });
+test("rentabilité : résultat d'exploitation négatif ou pertes répétées = à surveiller, malgré un EBE positif", () => {
+  const u = S(["2022", "2023", "2024"].map(y => L(y + "-12-31", { ebe: 50, ebit: -20, resultat_net: -30 }))), x = K.conclusion(u, 2, f).axes[0];
+  a.equal(x.ton, "attention"); a.match(x.texte, /négatif/); a.match(x.texte, /3 exercices en perte/);
+});
+test("un seul indicateur ne suffit pas pour conclure", () => {
+  const c = K.conclusion(S([L("2024-12-31", { autonomie_financiere: 45 })]), 0, f); a.equal(c.axes[2].ton, "info"); a.match(c.titre, /Non concluant/);
+});
+test("Bourse : Sanofi 2024, +8,6 % sur l'année précédente corrigée, EBE et ventes du rapport", () => {
+  const g = require("../donnees/groupes.json").groupes["549300E9PC51EN656011"], s = K.depuisBourse(g), i = s.findIndex(l => l.date === "2024-12-31"), p = K.precedent(s, i);
+  a.equal(s[i].ca, 41081e6); a.ok(Math.abs(s[i].ca / p.ca - 1.086) < 0.001); a.ok(K.comparable(s[i], p));
 });

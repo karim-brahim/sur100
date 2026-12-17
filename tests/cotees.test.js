@@ -92,3 +92,25 @@ test("cascade : les marches s'enchaînent et finissent sur le résultat de l'ann
   for (let i = 2; i < e.length - 1; i++) a.equal(e[i].de, e[i - 1].a);
   a.ok(Math.abs(e.at(-2).a - n.ebe) < 1e-9); a.ok(Math.abs(e.at(-1).a - n.ebe) < 1e-9); a.ok(k.min <= -50);
 });
+
+/* Cas relevés par la revue critique de décembre 2026. */
+test("la part non détaillée n'est jamais présentée comme un facteur", () => {
+  const p = x(2023, { sga: null, rd: null }), d = C.decomposer(p, { ...p, ebe: 50, cogs: 505 });
+  a.equal(d.effets.at(-1).nom, C.NON_DETAILLE); a.equal(C.moteur(d).moteur.cle, "cogs"); a.ok(d.expliquee < 0.5);
+  for (const c of D) for (const { an } of C.annees(c)) { const q = C.paire(c, an), m = C.mesure(q), e = m && C.decomposer(q.p, q.n, m); if (e && e.detail) { const z = C.moteur(e); a.notEqual(z.moteur?.cle, "autres"); a.notEqual(z.frein?.cle, "autres"); } }
+});
+test("coûts par fonction : le résultat opérationnel courant s'explique presque entièrement", () => {
+  const v = []; for (const c of D) for (const an of [2023, 2024, 2025]) { const q = C.paire(c, an); if (q && q.n.cogs !== undefined && C.mesure(q) === "roc") v.push(C.decomposer(q.p, q.n, "roc").expliquee); }
+  a.ok(v.length > 50); a.ok(C.mediane(v) > 0.98);
+});
+test("Worldline 2025 : la dépréciation de l'écart d'acquisition ne passe plus pour un résultat avant amortissements", () => {
+  const e = g("Worldline").ex[2025].n; a.equal(e.roa, undefined); a.equal(e.ebe, 735.1);
+});
+test("alertes : Nexans et Telefónica corrigent l'année précédente, Fnac Darty change de périmètre", () => {
+  const al = (n, an) => { const q = C.paire(g(n), an), m = C.mesure(q); return C.alertes(g(n), an, q, C.decomposer(q.p, q.n, m), m).map(y => y.cle); };
+  a.ok(al("Nexans", 2025).includes("retraite")); a.ok(al("Telefónica", 2025).includes("retraite")); a.ok(al("Fnac Darty", 2025).includes("perimetre")); a.ok(al("Volvo Cars", 2025).includes("rd"));
+});
+test("chaque secteur a au moins deux groupes, et les concurrents choisis à la main existent", () => {
+  for (const s of new Set(D.map(c => c.secteur))) a.ok(D.filter(c => c.secteur === s).length >= 2, s);
+  for (const [p, q] of C.NATURELS) a.equal(g(p)?.secteur, g(q)?.secteur ?? "absent", p + " / " + q);
+});
